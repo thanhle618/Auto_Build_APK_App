@@ -1,0 +1,444 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0D1117"
+    android:padding="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- Header Branding (giống thanh tiêu đề bản EXE) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="10dp"
+            android:layout_marginBottom="8dp">
+
+            <ImageView
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:src="@drawable/ic_logo"
+                android:contentDescription="Logo" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_marginStart="10dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="AUTO BUILD APK"
+                    android:textColor="#00E68C"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="GitHub API Controller &amp; Automated CI Builder"
+                    android:textColor="#94A3B8"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="#1E293B"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:text="v2.5"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Card 1: Nguồn dữ liệu -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="1. NGUỒN MÃ NGUỒN (THƯ MỤC / FILE / ZIP)"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:paddingBottom="4dp" />
+
+            <EditText
+                android:id="@+id/etSourcePath"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Thư mục dự án / File lẻ / Gói .ZIP trên máy"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#64748B"
+                android:textSize="13sp"
+                android:backgroundTint="#3B82F6"
+                android:paddingBottom="6dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginTop="4dp">
+
+                <Button
+                    android:id="@+id/btnPickDir"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="Chọn Thư mục"
+                    android:textSize="11sp"
+                    android:backgroundTint="#2563EB"
+                    android:textColor="#FFFFFF" />
+
+                <Button
+                    android:id="@+id/btnPickFile"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="Chọn File lẻ"
+                    android:textSize="11sp"
+                    android:backgroundTint="#334155"
+                    android:textColor="#FFFFFF"
+                    android:layout_marginStart="5dp" />
+
+                <Button
+                    android:id="@+id/btnPickZip"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="Chọn .ZIP"
+                    android:textSize="11sp"
+                    android:backgroundTint="#0D9488"
+                    android:textColor="#FFFFFF"
+                    android:layout_marginStart="5dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Card 2: Cấu hình GitHub Repository -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="2. CẤU HÌNH GITHUB REPOSITORY &amp; ĐÍCH ĐẾN"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:paddingBottom="4dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingBottom="4dp">
+
+                <EditText
+                    android:id="@+id/etOwner"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="Owner (Tài khoản)"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
+                    android:textSize="13sp" />
+
+                <EditText
+                    android:id="@+id/etRepo"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="Tên Repository"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
+                    android:textSize="13sp"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingBottom="4dp">
+
+                <EditText
+                    android:id="@+id/etBranch"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="Branch (main)"
+                    android:text="main"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
+                    android:textSize="13sp" />
+
+                <EditText
+                    android:id="@+id/etTag"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:hint="Release Tag (v1.0.0)"
+                    android:text="v1.0.0"
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
+                    android:textSize="13sp"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/etRemoteTarget"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Đích đến ( /Thư mục con hoặc URL GitHub )"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#64748B"
+                android:textSize="13sp"
+                android:paddingBottom="4dp" />
+
+            <EditText
+                android:id="@+id/etToken"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="GitHub PAT Token (quyền repo &amp; workflow)"
+                android:inputType="textPassword"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#64748B"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- Card 3: 11 Chức năng điều khiển API (giống hệt bản EXE) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="3. BẢNG ĐIỀU KHIỂN CHỨC NĂNG (1 - 11)"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:paddingBottom="6dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingBottom="5dp">
+
+                <Button
+                    android:id="@+id/btnCheckUser"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="1. User"
+                    android:textSize="11sp"
+                    android:backgroundTint="#1E293B"
+                    android:textColor="#E2E8F0" />
+
+                <Button
+                    android:id="@+id/btnCreateRepo"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="2. Tạo Repo"
+                    android:textSize="11sp"
+                    android:backgroundTint="#1E293B"
+                    android:textColor="#E2E8F0"
+                    android:layout_marginStart="4dp" />
+
+                <Button
+                    android:id="@+id/btnRepoInfo"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="3. Info"
+                    android:textSize="11sp"
+                    android:backgroundTint="#1E293B"
+                    android:textColor="#E2E8F0"
+                    android:layout_marginStart="4dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingBottom="5dp">
+
+                <Button
+                    android:id="@+id/btnOpenWeb"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="4. Mở Web"
+                    android:textSize="11sp"
+                    android:backgroundTint="#1E293B"
+                    android:textColor="#E2E8F0" />
+
+                <Button
+                    android:id="@+id/btnDeleteRepo"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="5. Xóa Repo"
+                    android:textSize="11sp"
+                    android:backgroundTint="#7F1D1D"
+                    android:textColor="#FECACA"
+                    android:layout_marginStart="4dp" />
+
+                <Button
+                    android:id="@+id/btnOverwriteTarget"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="6. Đè Nguồn"
+                    android:textSize="11sp"
+                    android:backgroundTint="#1D4ED8"
+                    android:textColor="#FFFFFF"
+                    android:layout_marginStart="4dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingBottom="5dp">
+
+                <Button
+                    android:id="@+id/btnRunWorkflow"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="7. Chạy WF"
+                    android:textSize="11sp"
+                    android:backgroundTint="#1E293B"
+                    android:textColor="#E2E8F0" />
+
+                <Button
+                    android:id="@+id/btnStatus"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="8. Trạng thái"
+                    android:textSize="11sp"
+                    android:backgroundTint="#1E293B"
+                    android:textColor="#E2E8F0"
+                    android:layout_marginStart="4dp" />
+
+                <Button
+                    android:id="@+id/btnDownloadArt"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="9. Tải APK"
+                    android:textSize="11sp"
+                    android:backgroundTint="#047857"
+                    android:textColor="#FFFFFF"
+                    android:layout_marginStart="4dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnCreateRelease"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="10. Release"
+                    android:textSize="11sp"
+                    android:backgroundTint="#1E293B"
+                    android:textColor="#E2E8F0" />
+
+                <Button
+                    android:id="@+id/btnBuildFromRepo"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="11. Build Repo"
+                    android:textSize="11sp"
+                    android:backgroundTint="#4338CA"
+                    android:textColor="#FFFFFF"
+                    android:layout_marginStart="4dp" />
+
+                <Button
+                    android:id="@+id/btnClearLog"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="Xóa Log"
+                    android:textSize="11sp"
+                    android:backgroundTint="#334155"
+                    android:textColor="#CBD5E1"
+                    android:layout_marginStart="4dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Card 4: Nút chạy tự động trọn gói + Progress -->
+        <Button
+            android:id="@+id/btnFullFlow"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="CHẠY TRỌN GÓI: ĐẨY CODE -&gt; BUILD -&gt; TẢI APK"
+            android:textStyle="bold"
+            android:textSize="13sp"
+            android:backgroundTint="#059669"
+            android:textColor="#FFFFFF"
+            android:layout_marginBottom="6dp" />
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="10dp"
+            android:indeterminate="true"
+            android:visibility="gone"
+            android:layout_marginBottom="6dp" />
+
+        <!-- Terminal Console Output -->
+        <EditText
+            android:id="@+id/etLog"
+            android:layout_width="match_parent"
+            android:layout_height="240dp"
+            android:gravity="top|start"
+            android:inputType="textMultiLine"
+            android:focusable="false"
+            android:cursorVisible="false"
+            android:scrollbars="vertical"
+            android:fontFamily="monospace"
+            android:background="#05080C"
+            android:textColor="#00FF88"
+            android:textSize="11sp"
+            android:padding="8dp" />
+
+    </LinearLayout>
+</ScrollView>
