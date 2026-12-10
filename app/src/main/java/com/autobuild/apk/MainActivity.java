@@ -138,11 +138,12 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnDownloadArt).setOnClickListener(v -> runAsync(this::actionDownloadLatestArtifact));
         findViewById(R.id.btnCreateRelease).setOnClickListener(v -> runAsync(this::actionCreateRelease));
         findViewById(R.id.btnBuildFromRepo).setOnClickListener(v -> runAsync(this::actionBuildFromRepo));
+        findViewById(R.id.btnAllRepos).setOnClickListener(v -> runAsync(this::actionListAllRepos));
         findViewById(R.id.btnFullFlow).setOnClickListener(v -> runAsync(this::actionFullFlow));
         findViewById(R.id.btnClearLog).setOnClickListener(v -> etLog.setText(""));
 
         loadPrefs();
-        log("Auto Build APK v2.5 sẵn sàng.");
+        log("Auto Build APK v2.6 sẵn sàng.");
     }
 
     private String queryDisplayName(Uri uri) {
@@ -851,6 +852,37 @@ public class MainActivity extends AppCompatActivity {
         if (runs == null || runs.length() == 0) throw new Exception("Không có run nào.");
         long runId = runs.getJSONObject(0).optLong("id");
         downloadArtifactForRun(token, orp[0], orp[1], runId);
+    }
+
+    private void actionListAllRepos() throws Exception {
+        String token = requireToken();
+        List<JSONObject> all = new ArrayList<>();
+        int page = 1;
+        while (true) {
+            String resp = apiRequest("GET", "https://api.github.com/user/repos?per_page=100&sort=updated&page=" + page, token, null);
+            JSONArray arr = new JSONArray(resp);
+            if (arr.length() == 0) break;
+            for (int i = 0; i < arr.length(); i++) {
+                all.add(arr.getJSONObject(i));
+            }
+            if (arr.length() < 100) break;
+            page++;
+        }
+        log("=== DANH SÁCH TẤT CẢ REPOSITORY (" + all.size() + ") ===");
+        int idx = 1;
+        for (JSONObject r : all) {
+            String fullName = r.optString("full_name", "");
+            boolean isPriv = r.optBoolean("private", false);
+            String defBranch = r.optString("default_branch", "main");
+            String lang = r.optString("language", "");
+            if (lang == null || lang.isEmpty() || "null".equalsIgnoreCase(lang)) lang = "-";
+            String updated = r.optString("updated_at", "");
+            if (updated.length() >= 10) updated = updated.substring(0, 10);
+            String htmlUrl = r.optString("html_url", "");
+            log(idx + ". " + fullName + " [" + (isPriv ? "Private" : "Public") + "] | Branch: " + defBranch + " | Lang: " + lang + " | Cập nhật: " + updated);
+            log("   URL: " + htmlUrl);
+            idx++;
+        }
     }
 
     private void actionCreateRelease() throws Exception {

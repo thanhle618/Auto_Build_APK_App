@@ -5,45 +5,38 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Dark cyber circle badge -->
     <path
         android:fillColor="#0B1220"
         android:strokeColor="#00E68C"
         android:strokeWidth="3"
         android:pathData="M54,6 A48,48 0 1,1 53.99,6 Z" />
 
-    <!-- Inner accent ring -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#3B82F6"
         android:strokeWidth="1.5"
         android:pathData="M54,13 A41,41 0 1,1 53.99,13 Z" />
 
-    <!-- Android dome head -->
     <path
         android:fillColor="#00E68C"
         android:pathData="M34,47 C34,35 43,27 54,27 C65,27 74,35 74,47 Z" />
 
-    <!-- Antennas -->
     <path
         android:strokeColor="#00E68C"
         android:strokeWidth="2.8"
         android:strokeLineCap="round"
         android:pathData="M42,30 L36,21 M66,30 L72,21" />
 
-    <!-- Eyes -->
     <path
         android:fillColor="#0B1220"
         android:pathData="M45,37 A2.5,2.5 0 1,1 44.99,37 Z M63,37 A2.5,2.5 0 1,1 62.99,37 Z" />
 
-    <!-- Build Chassis / Terminal Box -->
     <path
         android:fillColor="#1E293B"
         android:strokeColor="#3B82F6"
         android:strokeWidth="2"
         android:pathData="M31,51 L77,51 C79,51 80,52 80,54 L80,74 C80,76 79,77 77,77 L31,77 C29,77 28,76 28,74 L28,54 C28,52 29,51 31,51 Z" />
 
-    <!-- Automation Build Arrow inside terminal -->
     <path
         android:fillColor="#00E68C"
         android:pathData="M54,55 L65,65 L58,65 L58,73 L50,73 L50,65 L43,65 Z" />

@@ -1,3 +1,3 @@
-# Auto Build APK (Android v2.5 - EXE Edition UI)
+# Auto Build APK v2.6 (Android)
 
-Dự án ứng dụng Android (Java + Material3) giao diện card tối màu chuẩn bản EXE, kèm logo biểu tượng ứng dụng (`ic_logo` / `ic_launcher`), hỗ trợ đẩy cả thư mục (`Chọn Thư mục`), file lẻ (`Chọn File lẻ`), hoặc file nén (`Chọn .ZIP`) lên GitHub qua Git Trees API và tự động build APK qua GitHub Actions.
+Đã sửa lỗi cắt chữ trên nút bấm (`MaterialButton` + `wrap_content`), bổ sung icon `.png` đầy đủ các độ phân giải (`mdpi` đến `xxxhdpi`) + logo giao diện, và thêm nút **12. DS Repo** liệt kê toàn bộ repository của tài khoản.
