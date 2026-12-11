@@ -146,7 +146,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnClearLog).setOnClickListener(v -> etLog.setText(""));
 
         loadPrefs();
-        log("Auto Build APK v2.9.1 sẵn sàng.");
+        log("Auto Build APK v2.9.3.3 sẵn sàng.");
     }
 
     private String queryDisplayName(Uri uri) {
