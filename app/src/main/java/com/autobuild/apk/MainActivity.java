@@ -1,15 +1,12 @@
 package com.autobuild.apk;
 
 import android.app.AlertDialog;
-import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.provider.MediaStore;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
@@ -146,7 +143,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnClearLog).setOnClickListener(v -> etLog.setText(""));
 
         loadPrefs();
-        log("Auto Build APK v2.9 sẵn sàng.");
+        log("Auto Build APK v2.6 sẵn sàng.");
     }
 
     private String queryDisplayName(Uri uri) {
@@ -563,10 +560,7 @@ public class MainActivity extends AppCompatActivity {
     private String pushTreeToGitHub(String token, String owner, String repo, String branch, String cleanRemote, List<SourceEntry> entries) throws Exception {
         String refStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/ref/heads/" + URLEncoder.encode(branch, "UTF-8"), token, null);
         String baseCommitSha = new JSONObject(refStr).getJSONObject("object").getString("sha");
-        String baseCommitStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/commits/" + baseCommitSha, token, null);
-        String baseTreeSha = new JSONObject(baseCommitStr).getJSONObject("tree").getString("sha");
 
-        java.util.Set<String> newPaths = new java.util.HashSet<>();
         JSONArray treeArr = new JSONArray();
         int uploaded = 0;
         for (SourceEntry item : entries) {
@@ -576,7 +570,6 @@ public class MainActivity extends AppCompatActivity {
             JSONObject blobRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/blobs", token, blobReq.toString()));
 
             String fullRemotePath = cleanRemote.isEmpty() ? item.relPath : (cleanRemote + "/" + item.relPath);
-            newPaths.add(fullRemotePath);
             JSONObject node = new JSONObject();
             node.put("path", fullRemotePath);
             node.put("mode", "100644");
@@ -588,42 +581,18 @@ public class MainActivity extends AppCompatActivity {
             if (fullRemotePath.startsWith(".github/")) {
                 log("   [Workflow] " + fullRemotePath);
             } else if (uploaded % 20 == 0) {
-                log("   Đã đẩy/ghi đè " + uploaded + "/" + entries.size() + " file...");
+                log("   Đã đẩy " + uploaded + "/" + entries.size() + " file...");
             }
-        }
-
-        // Remove stale files inside the pushed target directory (or entire repo when cleanRemote is empty) so overwrite is exact
-        try {
-            String recTreeStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees/" + baseTreeSha + "?recursive=1", token, null);
-            JSONArray existingItems = new JSONObject(recTreeStr).optJSONArray("tree");
-            if (existingItems != null) {
-                String scopePrefix = cleanRemote.isEmpty() ? "" : (cleanRemote + "/");
-                for (int i = 0; i < existingItems.length(); i++) {
-                    JSONObject ex = existingItems.getJSONObject(i);
-                    if (!"blob".equals(ex.optString("type", ""))) continue;
-                    String exPath = ex.optString("path", "");
-                    boolean inScope = scopePrefix.isEmpty() || exPath.startsWith(scopePrefix);
-                    if (inScope && !newPaths.contains(exPath)) {
-                        JSONObject delNode = new JSONObject();
-                        delNode.put("path", exPath);
-                        delNode.put("mode", "100644");
-                        delNode.put("type", "blob");
-                        delNode.put("sha", JSONObject.NULL);
-                        treeArr.put(delNode);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
         }
 
         JSONObject treeReq = new JSONObject();
-        treeReq.put("base_tree", baseTreeSha);
+        treeReq.put("base_tree", baseCommitSha);
         treeReq.put("tree", treeArr);
         JSONObject treeRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees", token, treeReq.toString()));
         String newTreeSha = treeRes.getString("sha");
 
         JSONObject commitReq = new JSONObject();
-        commitReq.put("message", "Overwrite " + (cleanRemote.isEmpty() ? "repo" : cleanRemote) + " (" + uploaded + " files)");
+        commitReq.put("message", "Push " + (cleanRemote.isEmpty() ? "source" : cleanRemote) + " (" + uploaded + " files)");
         commitReq.put("tree", newTreeSha);
         commitReq.put("parents", new JSONArray().put(baseCommitSha));
         JSONObject commitRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/commits", token, commitReq.toString()));
@@ -634,7 +603,7 @@ public class MainActivity extends AppCompatActivity {
         patchBody.put("force", true);
         apiRequest("PATCH", "https://api.github.com/repos/" + owner + "/" + repo + "/git/refs/heads/" + URLEncoder.encode(branch, "UTF-8"), token, patchBody.toString());
 
-        log("Đã ghi đè trọn vẹn " + uploaded + " file lên '" + owner + "/" + repo + "' (" + branch + ") | Commit: " + newCommitSha.substring(0, 7));
+        log("Đã đẩy cả cây " + uploaded + " file lên '" + owner + "/" + repo + "' (" + branch + ") | Commit: " + newCommitSha.substring(0, 7));
         return newCommitSha;
     }
 
@@ -841,46 +810,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void saveFileToDownloads(String subFolder, String fileName, byte[] data, List<String> savedPaths) throws Exception {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + subFolder;
-            String mime = fileName.toLowerCase(Locale.ROOT).endsWith(".apk")
-                    ? "application/vnd.android.package-archive"
-                    : "application/octet-stream";
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-            values.put(MediaStore.Downloads.MIME_TYPE, mime);
-            values.put(MediaStore.Downloads.RELATIVE_PATH, relPath);
-            values.put(MediaStore.Downloads.IS_PENDING, 1);
-
-            Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            if (uri == null) {
-                throw new Exception("MediaStore không tạo được file: " + relPath + "/" + fileName);
-            }
-            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
-                if (os == null) throw new Exception("Không mở được luồng ghi MediaStore cho " + fileName);
-                os.write(data);
-                os.flush();
-            }
-            values.clear();
-            values.put(MediaStore.Downloads.IS_PENDING, 0);
-            getContentResolver().update(uri, values, null, null);
-            savedPaths.add("Download/" + subFolder + "/" + fileName);
-        } else {
-            File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            File outDir = new File(baseDir, subFolder);
-            if (!outDir.exists() && !outDir.mkdirs()) {
-                throw new Exception("Không tạo được thư mục: " + outDir.getAbsolutePath());
-            }
-            File targetFile = new File(outDir, fileName);
-            try (FileOutputStream fos = new FileOutputStream(targetFile)) {
-                fos.write(data);
-                fos.flush();
-            }
-            savedPaths.add(targetFile.getAbsolutePath());
-        }
-    }
-
     private void downloadArtifactForRun(String token, String owner, String repo, long runId) throws Exception {
         JSONObject artRoot = new JSONObject(apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/actions/runs/" + runId + "/artifacts", token, null));
         JSONArray arts = artRoot.optJSONArray("artifacts");
@@ -892,32 +821,27 @@ public class MainActivity extends AppCompatActivity {
         String dlUrl = first.optString("archive_download_url", "");
         byte[] zipBytes = downloadBytes(dlUrl, token);
 
+        File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
-        String subFolder = "APK_Output/Build_" + stamp;
-        List<String> savedPaths = new ArrayList<>();
+        File outDir = new File(baseDir, "APK_Output/Build_" + stamp);
+        if (!outDir.exists()) outDir.mkdirs();
 
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
-                if (entry.isDirectory()) {
-                    zis.closeEntry();
-                    continue;
-                }
-                String safeName = new File(entry.getName()).getName();
-                if (safeName != null && !safeName.isEmpty()) {
-                    byte[] fileBytes = readAllStreamBytes(zis);
-                    saveFileToDownloads(subFolder, safeName, fileBytes, savedPaths);
+                if (entry.isDirectory()) continue;
+                File targetFile = new File(outDir, new File(entry.getName()).getName());
+                try (FileOutputStream fos = new FileOutputStream(targetFile)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = zis.read(buf)) != -1) {
+                        fos.write(buf, 0, n);
+                    }
                 }
                 zis.closeEntry();
             }
         }
-        if (savedPaths.isEmpty()) {
-            throw new Exception("Gói Artifact rỗng, không có file bên trong.");
-        }
-        log("Đã tải & giải nén '" + artName + "' (" + savedPaths.size() + " file):");
-        for (String p : savedPaths) {
-            log("   -> " + p);
-        }
+        log("Đã tải & giải nén '" + artName + "' vào: " + outDir.getAbsolutePath());
     }
 
     private void actionDownloadLatestArtifact() throws Exception {
