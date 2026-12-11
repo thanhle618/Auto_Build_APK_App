@@ -13,6 +13,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
+      - name: Clean duplicate drawable PNGs
+        run: rm -f app/src/main/res/drawable/*.png
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:

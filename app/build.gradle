@@ -10,8 +10,8 @@ android {
         applicationId "com.autobuild.apk"
         minSdk 24
         targetSdk 34
-        versionCode 16
-        versionName "2.9.6"
+        versionCode 17
+        versionName "2.9.7"
     }
 
     buildTypes {
