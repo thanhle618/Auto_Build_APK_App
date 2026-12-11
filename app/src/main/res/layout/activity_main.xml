@@ -11,7 +11,6 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <!-- Header Branding -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -58,13 +57,12 @@
                 android:paddingEnd="8dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp"
-                android:text="v2.9.3.3"
+                android:text="v2.9.4"
                 android:textColor="#38BDF8"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Card 1: Nguồn dữ liệu -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -157,7 +155,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Card 2: Cấu hình GitHub Repository -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -254,7 +251,6 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Card 3: 12 Chức năng điều khiển API -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -539,7 +535,6 @@
                 android:textColor="#CBD5E1" />
         </LinearLayout>
 
-        <!-- Card 4: Nút chạy tự động trọn gói + Progress -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnFullFlow"
             android:layout_width="match_parent"
@@ -565,7 +560,6 @@
             android:visibility="gone"
             android:layout_marginBottom="6dp" />
 
-        <!-- Terminal Console Output -->
         <EditText
             android:id="@+id/etLog"
             android:layout_width="match_parent"

@@ -146,7 +146,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnClearLog).setOnClickListener(v -> etLog.setText(""));
 
         loadPrefs();
-        log("Auto Build APK v2.9.3.3 sẵn sàng.");
+        log("Auto Build APK v2.9.4 sẵn sàng.");
     }
 
     private String queryDisplayName(Uri uri) {
@@ -200,7 +200,7 @@ public class MainActivity extends AppCompatActivity {
     private void setBusy(boolean busy) {
         runOnUiThread(() -> {
             progressBar.setVisibility(busy ? View.VISIBLE : View.GONE);
-            setButtonsEnabled(findViewById(android.R.id.content), !busy);
+            setButtonsEnabled(getWindow().getDecorView().findViewById(android.R.id.content), !busy);
         });
     }
 
@@ -592,7 +592,6 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        // Remove stale files inside the pushed target directory (or entire repo when cleanRemote is empty) so overwrite is exact
         try {
             String recTreeStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees/" + baseTreeSha + "?recursive=1", token, null);
             JSONArray existingItems = new JSONObject(recTreeStr).optJSONArray("tree");
