@@ -617,7 +617,6 @@ public class MainActivity extends AppCompatActivity {
         }
 
         JSONObject treeReq = new JSONObject();
-        treeReq.put("base_tree", baseTreeSha);
         treeReq.put("tree", treeArr);
         JSONObject treeRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees", token, treeReq.toString()));
         String newTreeSha = treeRes.getString("sha");

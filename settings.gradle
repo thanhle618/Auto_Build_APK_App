@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "AutoBuildAPK"
-include(":app")
+rootProject.name = "Auto_Build_APK_App"
+include ':app'
