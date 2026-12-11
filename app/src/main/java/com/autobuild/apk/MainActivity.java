@@ -9,12 +9,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.provider.MediaStore;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.view.View;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 
@@ -42,8 +41,10 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
@@ -135,7 +136,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnRepoInfo).setOnClickListener(v -> runAsync(this::actionRepoInfo));
         findViewById(R.id.btnOpenWeb).setOnClickListener(v -> actionOpenWeb());
         findViewById(R.id.btnDeleteRepo).setOnClickListener(v -> confirmDeleteRepo());
-        findViewById(R.id.btnOverwriteTarget).setOnClickListener(v -> runAsync(() -> actionPushSource(false)));
+        findViewById(R.id.btnOverwriteTarget).setOnClickListener(v -> runAsync(() -> actionPushSource(true)));
         findViewById(R.id.btnRunWorkflow).setOnClickListener(v -> runAsync(this::actionRunWorkflow));
         findViewById(R.id.btnStatus).setOnClickListener(v -> runAsync(this::actionStatus));
         findViewById(R.id.btnDownloadArt).setOnClickListener(v -> runAsync(this::actionDownloadLatestArtifact));
@@ -143,10 +144,10 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnBuildFromRepo).setOnClickListener(v -> runAsync(this::actionBuildFromRepo));
         findViewById(R.id.btnAllRepos).setOnClickListener(v -> runAsync(this::actionListAllRepos));
         findViewById(R.id.btnFullFlow).setOnClickListener(v -> runAsync(this::actionFullFlow));
-        findViewById(R.id.btnClearLog).setOnClickListener(v -> etLog.setText(""));
+        findViewById(R.id.btnClearLog).setOnClickListener(v -> runOnUiThread(() -> etLog.setText("")));
 
         loadPrefs();
-        log("Auto Build APK v2.9 sẵn sàng.");
+        log("Auto Build APK v3.0 (Đồng bộ bản PC) sẵn sàng.");
     }
 
     private String queryDisplayName(Uri uri) {
@@ -171,19 +172,23 @@ public class MainActivity extends AppCompatActivity {
         etSourcePath.setText(prefs.getString("source", ""));
         etOwner.setText(prefs.getString("owner", ""));
         etRepo.setText(prefs.getString("repo", ""));
-        etBranch.setText(prefs.getString("branch", "main"));
-        etTag.setText(prefs.getString("tag", "v1.0.0"));
+        String br = prefs.getString("branch", "main");
+        etBranch.setText(br == null || br.trim().isEmpty() ? "main" : br.trim());
+        String tg = prefs.getString("tag", "v1.0.0");
+        etTag.setText(tg == null || tg.trim().isEmpty() ? "v1.0.0" : tg.trim());
         etRemoteTarget.setText(prefs.getString("remote_target", ""));
         etToken.setText(prefs.getString("token", ""));
     }
 
     private void savePrefs() {
+        String br = etBranch.getText().toString().trim();
+        String tg = etTag.getText().toString().trim();
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putString("source", etSourcePath.getText().toString().trim())
                 .putString("owner", etOwner.getText().toString().trim())
                 .putString("repo", etRepo.getText().toString().trim())
-                .putString("branch", etBranch.getText().toString().trim().isEmpty() ? "main" : etBranch.getText().toString().trim())
-                .putString("tag", etTag.getText().toString().trim().isEmpty() ? "v1.0.0" : etTag.getText().toString().trim())
+                .putString("branch", br.isEmpty() ? "main" : br)
+                .putString("tag", tg.isEmpty() ? "v1.0.0" : tg)
                 .putString("remote_target", etRemoteTarget.getText().toString().trim())
                 .putString("token", etToken.getText().toString().trim())
                 .apply();
@@ -205,7 +210,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setButtonsEnabled(View view, boolean enabled) {
-        if (view instanceof Button && view.getId() != R.id.btnClearLog) {
+        if (view instanceof android.widget.Button && view.getId() != R.id.btnClearLog) {
             view.setEnabled(enabled);
         } else if (view instanceof android.view.ViewGroup) {
             android.view.ViewGroup vg = (android.view.ViewGroup) view;
@@ -253,6 +258,11 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private String normalizeRemotePath(String raw) {
+        if (raw == null) return "";
+        return raw.trim().replace("\\", "/").replaceAll("^/+|/+$", "");
+    }
+
     private TargetInfo parseTarget(String raw) {
         TargetInfo info = new TargetInfo();
         if (raw == null) return info;
@@ -293,7 +303,7 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        info.path = t.replace("\\", "/").replaceAll("^/+|/+$", "");
+        info.path = normalizeRemotePath(t);
         info.isDirectory = t.endsWith("/") || t.endsWith("\\");
         return info;
     }
@@ -317,7 +327,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String requireToken() throws Exception {
         String token = etToken.getText().toString().trim();
-        if (token.isEmpty()) throw new Exception("Vui lòng nhập GitHub Personal Access Token (PAT).");
+        if (token.isEmpty()) throw new Exception("Vui lòng nhập GitHub Personal Access Token (PAT)!");
         return token;
     }
 
@@ -325,16 +335,25 @@ public class MainActivity extends AppCompatActivity {
         String owner = etOwner.getText().toString().trim();
         String repo = etRepo.getText().toString().trim();
         if (owner.isEmpty() || repo.isEmpty()) {
-            throw new Exception("Vui lòng nhập Owner và Tên Repository.");
+            throw new Exception("Vui lòng nhập Owner / Username và Tên Repository!");
         }
         return new String[]{owner, repo};
+    }
+
+    private String resolveTargetBranch(String token, String owner, String repo, String inputBranch) throws Exception {
+        String trimmed = inputBranch == null ? "" : inputBranch.trim();
+        if (!trimmed.isEmpty()) return trimmed;
+        String repoStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo, token, null);
+        JSONObject repoObj = new JSONObject(repoStr);
+        String defBranch = repoObj.optString("default_branch", "main");
+        return defBranch.isEmpty() ? "main" : defBranch;
     }
 
     private String apiRequest(String method, String urlStr, String token, String jsonBody) throws Exception {
         URL url = new URL(urlStr);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod(method);
-        conn.setRequestProperty("User-Agent", "AutoBuildAPK-Android");
+        conn.setRequestProperty("User-Agent", "AutoApkBuilder/2.0");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setRequestProperty("Accept", "application/vnd.github+json");
         conn.setConnectTimeout(20000);
@@ -353,7 +372,7 @@ public class MainActivity extends AppCompatActivity {
         String resp = readAllText(stream);
         conn.disconnect();
         if (code < 200 || code >= 300) {
-            throw new Exception("GitHub API (" + code + "): " + resp);
+            throw new Exception("Lỗi API (" + code + "): " + resp);
         }
         return resp;
     }
@@ -362,7 +381,7 @@ public class MainActivity extends AppCompatActivity {
         URL url = new URL(urlStr);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("GET");
-        conn.setRequestProperty("User-Agent", "AutoBuildAPK-Android");
+        conn.setRequestProperty("User-Agent", "AutoApkBuilder/2.0");
         conn.setRequestProperty("Authorization", "Bearer " + token);
         conn.setRequestProperty("Accept", "application/vnd.github+json");
         conn.setInstanceFollowRedirects(true);
@@ -482,21 +501,21 @@ public class MainActivity extends AppCompatActivity {
         if (pickedTreeUri != null) {
             DocumentFile rootDoc = DocumentFile.fromTreeUri(this, pickedTreeUri);
             if (rootDoc == null || !rootDoc.exists()) {
-                throw new Exception("Không truy cập được thư mục đã chọn.");
+                throw new Exception("Đường dẫn file hoặc thư mục nguồn không tồn tại.");
             }
             collectDocumentTreeEntries(rootDoc, "", entries);
-            if (entries.isEmpty()) throw new Exception("Thư mục không có file hợp lệ để đẩy.");
+            if (entries.isEmpty()) throw new Exception("Không có file hợp lệ nào để tải lên.");
             outIsDirectoryOrArchive[0] = true;
             return entries;
         }
 
         if (pickedFileUri != null) {
             try (InputStream is = getContentResolver().openInputStream(pickedFileUri)) {
-                if (is == null) throw new Exception("Không mở được file đã chọn.");
+                if (is == null) throw new Exception("Đường dẫn file hoặc thư mục nguồn không tồn tại.");
                 byte[] bytes = readAllStreamBytes(is);
                 if (treatPickedFileAsZip) {
                     List<SourceEntry> zipped = extractZipEntries(bytes);
-                    if (zipped.isEmpty()) throw new Exception("File .zip rỗng hoặc chỉ chứa thư mục bỏ qua.");
+                    if (zipped.isEmpty()) throw new Exception("Không có file hợp lệ nào để tải lên.");
                     outIsDirectoryOrArchive[0] = true;
                     return zipped;
                 }
@@ -508,7 +527,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (rawText.isEmpty()) {
-            throw new Exception("Vui lòng chọn Thư mục, File hoặc .ZIP (hoặc nhập đường dẫn local).");
+            throw new Exception("Đường dẫn file hoặc thư mục nguồn không tồn tại.");
         }
 
         if (rawText.startsWith("content://")) {
@@ -517,7 +536,7 @@ public class MainActivity extends AppCompatActivity {
                 DocumentFile rootDoc = DocumentFile.fromTreeUri(this, u);
                 if (rootDoc != null && rootDoc.exists()) {
                     collectDocumentTreeEntries(rootDoc, "", entries);
-                    if (entries.isEmpty()) throw new Exception("Thư mục không có file hợp lệ.");
+                    if (entries.isEmpty()) throw new Exception("Không có file hợp lệ nào để tải lên.");
                     outIsDirectoryOrArchive[0] = true;
                     return entries;
                 }
@@ -539,11 +558,11 @@ public class MainActivity extends AppCompatActivity {
 
         File local = new File(rawText);
         if (!local.exists()) {
-            throw new Exception("Đường dẫn nguồn không tồn tại trên thiết bị: " + rawText);
+            throw new Exception("Đường dẫn file hoặc thư mục nguồn không tồn tại.");
         }
         if (local.isDirectory()) {
             collectLocalDirEntries(local, "", entries);
-            if (entries.isEmpty()) throw new Exception("Thư mục không có file hợp lệ để đẩy.");
+            if (entries.isEmpty()) throw new Exception("Không có file hợp lệ nào để tải lên.");
             outIsDirectoryOrArchive[0] = true;
             return entries;
         }
@@ -560,85 +579,169 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private String pushTreeToGitHub(String token, String owner, String repo, String branch, String cleanRemote, List<SourceEntry> entries) throws Exception {
-        String refStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/ref/heads/" + URLEncoder.encode(branch, "UTF-8"), token, null);
-        String baseCommitSha = new JSONObject(refStr).getJSONObject("object").getString("sha");
-        String baseCommitStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/commits/" + baseCommitSha, token, null);
-        String baseTreeSha = new JSONObject(baseCommitStr).getJSONObject("tree").getString("sha");
+    private List<String> getExistingBlobPaths(String token, String owner, String repo, String commitSha) throws Exception {
+        String commitStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/commits/" + commitSha, token, null);
+        String treeSha = new JSONObject(commitStr).getJSONObject("tree").getString("sha");
+        String treeStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees/" + treeSha + "?recursive=1", token, null);
+        JSONArray arr = new JSONObject(treeStr).optJSONArray("tree");
+        List<String> paths = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.getJSONObject(i);
+                if ("blob".equals(item.optString("type", ""))) {
+                    String p = item.optString("path", "");
+                    if (!p.isEmpty()) paths.add(p);
+                }
+            }
+        }
+        return paths;
+    }
 
-        java.util.Set<String> newPaths = new java.util.HashSet<>();
-        JSONArray treeArr = new JSONArray();
-        int uploaded = 0;
-        for (SourceEntry item : entries) {
+    private String pushSourceToGitHub(
+            String token,
+            String owner,
+            String repo,
+            String branch,
+            TargetInfo parsedTarget,
+            boolean wipeAllTargetScope,
+            boolean[] isDirOrZip,
+            List<SourceEntry> entries) throws Exception {
+
+        String targetBranch = resolveTargetBranch(token, owner, repo, branch);
+        String refStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/ref/heads/" + URLEncoder.encode(targetBranch, "UTF-8"), token, null);
+        String latestCommitSha = new JSONObject(refStr).getJSONObject("object").getString("sha");
+
+        String cleanRemote = normalizeRemotePath(parsedTarget != null ? parsedTarget.path : "");
+        JSONArray treeItems = new JSONArray();
+        Set<String> keptOrAddedPaths = new HashSet<>();
+
+        boolean treatAsSingleFile = !isDirOrZip[0] && entries.size() == 1;
+        if (treatAsSingleFile) {
+            SourceEntry single = entries.get(0);
+            String remoteFilePath;
+            if (cleanRemote.isEmpty()) {
+                remoteFilePath = single.relPath;
+            } else if (parsedTarget != null && parsedTarget.isFile) {
+                remoteFilePath = cleanRemote;
+            } else if (parsedTarget != null && parsedTarget.isDirectory) {
+                remoteFilePath = cleanRemote + "/" + single.relPath;
+            } else {
+                boolean looksLikeFile = cleanRemote.contains(".") && !cleanRemote.endsWith("/");
+                remoteFilePath = looksLikeFile ? cleanRemote : (cleanRemote + "/" + single.relPath);
+            }
+
             JSONObject blobReq = new JSONObject();
-            blobReq.put("content", Base64.encodeToString(item.bytes, Base64.NO_WRAP));
+            blobReq.put("content", Base64.encodeToString(single.bytes, Base64.NO_WRAP));
             blobReq.put("encoding", "base64");
             JSONObject blobRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/blobs", token, blobReq.toString()));
 
-            String fullRemotePath = cleanRemote.isEmpty() ? item.relPath : (cleanRemote + "/" + item.relPath);
-            newPaths.add(fullRemotePath);
             JSONObject node = new JSONObject();
-            node.put("path", fullRemotePath);
+            node.put("path", remoteFilePath);
             node.put("mode", "100644");
             node.put("type", "blob");
             node.put("sha", blobRes.getString("sha"));
-            treeArr.put(node);
-            uploaded++;
+            treeItems.put(node);
+            keptOrAddedPaths.add(remoteFilePath);
 
-            if (fullRemotePath.startsWith(".github/")) {
-                log("   [Workflow] " + fullRemotePath);
-            } else if (uploaded % 20 == 0) {
-                log("   Đã đẩy/ghi đè " + uploaded + "/" + entries.size() + " file...");
-            }
-        }
-
-        // Remove stale files inside the pushed target directory (or entire repo when cleanRemote is empty) so overwrite is exact
-        try {
-            String recTreeStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees/" + baseTreeSha + "?recursive=1", token, null);
-            JSONArray existingItems = new JSONObject(recTreeStr).optJSONArray("tree");
-            if (existingItems != null) {
-                String scopePrefix = cleanRemote.isEmpty() ? "" : (cleanRemote + "/");
-                for (int i = 0; i < existingItems.length(); i++) {
-                    JSONObject ex = existingItems.getJSONObject(i);
-                    if (!"blob".equals(ex.optString("type", ""))) continue;
-                    String exPath = ex.optString("path", "");
-                    boolean inScope = scopePrefix.isEmpty() || exPath.startsWith(scopePrefix);
-                    if (inScope && !newPaths.contains(exPath)) {
+            if (wipeAllTargetScope) {
+                List<String> existingPaths = getExistingBlobPaths(token, owner, repo, latestCommitSha);
+                int deletedCount = 0;
+                for (String oldPath : existingPaths) {
+                    if (oldPath.equalsIgnoreCase(remoteFilePath)) {
                         JSONObject delNode = new JSONObject();
-                        delNode.put("path", exPath);
+                        delNode.put("path", oldPath);
                         delNode.put("mode", "100644");
                         delNode.put("type", "blob");
                         delNode.put("sha", JSONObject.NULL);
-                        treeArr.put(delNode);
+                        treeItems.put(delNode);
+                        deletedCount++;
                     }
                 }
+                if (deletedCount > 0) {
+                    log("   Đã xóa sạch " + deletedCount + " file cũ trong phạm vi '/" + remoteFilePath + "'.");
+                }
             }
-        } catch (Exception ignored) {
+            log("   Ghi đè file lẻ -> " + remoteFilePath);
+        } else {
+            if (parsedTarget != null && parsedTarget.isFile) {
+                throw new Exception("Nguồn đang chọn là THƯ MỤC nhưng đích/link lại trỏ tới một FILE đơn.");
+            }
+
+            int uploaded = 0;
+            for (SourceEntry item : entries) {
+                String remoteFilePath = cleanRemote.isEmpty() ? item.relPath : (cleanRemote + "/" + item.relPath);
+                JSONObject blobReq = new JSONObject();
+                blobReq.put("content", Base64.encodeToString(item.bytes, Base64.NO_WRAP));
+                blobReq.put("encoding", "base64");
+                JSONObject blobRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/blobs", token, blobReq.toString()));
+
+                JSONObject node = new JSONObject();
+                node.put("path", remoteFilePath);
+                node.put("mode", "100644");
+                node.put("type", "blob");
+                node.put("sha", blobRes.getString("sha"));
+                treeItems.put(node);
+                keptOrAddedPaths.add(remoteFilePath);
+                uploaded++;
+
+                if (remoteFilePath.toLowerCase(Locale.ROOT).startsWith(".github/")) {
+                    log("   [Workflow] " + remoteFilePath);
+                } else if (uploaded % 15 == 0) {
+                    log("   Đã tải " + uploaded + " file...");
+                }
+            }
+
+            if (uploaded == 0) {
+                throw new Exception("Không có file hợp lệ nào để tải lên.");
+            }
+
+            if (wipeAllTargetScope) {
+                List<String> existingPaths = getExistingBlobPaths(token, owner, repo, latestCommitSha);
+                String prefix = cleanRemote.isEmpty() ? "" : (cleanRemote + "/");
+                int deletedCount = 0;
+                for (String oldPath : existingPaths) {
+                    boolean inScope = prefix.isEmpty() || oldPath.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT));
+                    if (inScope && !keptOrAddedPaths.contains(oldPath)) {
+                        JSONObject delNode = new JSONObject();
+                        delNode.put("path", oldPath);
+                        delNode.put("mode", "100644");
+                        delNode.put("type", "blob");
+                        delNode.put("sha", JSONObject.NULL);
+                        treeItems.put(delNode);
+                        deletedCount++;
+                    }
+                }
+                log("   Đã xóa sạch " + deletedCount + " file cũ trong phạm vi '" + (cleanRemote.isEmpty() ? "/" : "/" + cleanRemote) + "'.");
+            }
+
+            log("   Đã đẩy " + uploaded + " file mới vào đích: " + (cleanRemote.isEmpty() ? "/" : "/" + cleanRemote));
         }
 
-        JSONObject treeReq = new JSONObject();
-        treeReq.put("base_tree", baseTreeSha);
-        treeReq.put("tree", treeArr);
-        JSONObject treeRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees", token, treeReq.toString()));
+        JSONObject treePayload = new JSONObject();
+        treePayload.put("base_tree", latestCommitSha);
+        treePayload.put("tree", treeItems);
+        JSONObject treeRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees", token, treePayload.toString()));
         String newTreeSha = treeRes.getString("sha");
 
-        JSONObject commitReq = new JSONObject();
-        commitReq.put("message", "Overwrite " + (cleanRemote.isEmpty() ? "repo" : cleanRemote) + " (" + uploaded + " files)");
-        commitReq.put("tree", newTreeSha);
-        commitReq.put("parents", new JSONArray().put(baseCommitSha));
-        JSONObject commitRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/commits", token, commitReq.toString()));
+        String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
+        JSONObject commitPayload = new JSONObject();
+        commitPayload.put("message", "Replace " + (cleanRemote.isEmpty() ? "repo" : cleanRemote) + " " + ts);
+        commitPayload.put("tree", newTreeSha);
+        commitPayload.put("parents", new JSONArray().put(latestCommitSha));
+        JSONObject commitRes = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/git/commits", token, commitPayload.toString()));
         String newCommitSha = commitRes.getString("sha");
 
-        JSONObject patchBody = new JSONObject();
-        patchBody.put("sha", newCommitSha);
-        patchBody.put("force", true);
-        apiRequest("PATCH", "https://api.github.com/repos/" + owner + "/" + repo + "/git/refs/heads/" + URLEncoder.encode(branch, "UTF-8"), token, patchBody.toString());
+        JSONObject patchPayload = new JSONObject();
+        patchPayload.put("sha", newCommitSha);
+        patchPayload.put("force", true);
+        apiRequest("PATCH", "https://api.github.com/repos/" + owner + "/" + repo + "/git/refs/heads/" + URLEncoder.encode(targetBranch, "UTF-8"), token, patchPayload.toString());
 
-        log("Đã ghi đè trọn vẹn " + uploaded + " file lên '" + owner + "/" + repo + "' (" + branch + ") | Commit: " + newCommitSha.substring(0, 7));
+        String shortSha = newCommitSha.length() >= 7 ? newCommitSha.substring(0, 7) : newCommitSha;
+        log("Hoàn tất trên nhánh '" + targetBranch + "' | Commit: " + shortSha);
         return newCommitSha;
     }
 
-    private String actionPushSource(boolean unusedFlag) throws Exception {
+    private String actionPushSource(boolean wipeAllTargetScope) throws Exception {
         String token = requireToken();
         TargetInfo target = parseTarget(etRemoteTarget.getText().toString());
         applyTargetToInputs(target);
@@ -646,76 +749,37 @@ public class MainActivity extends AppCompatActivity {
         String owner = orp[0];
         String repo = orp[1];
         String branch = etBranch.getText().toString().trim();
-        if (branch.isEmpty()) branch = "main";
+
+        String targetDesc = target.path.isEmpty() ? "(gốc repo)" : "/" + target.path;
+        log("Đang xóa sạch đích " + targetDesc + " và đẩy mới...");
 
         boolean[] isDirOrZip = new boolean[1];
         List<SourceEntry> entries = collectSourceEntries(isDirOrZip);
-
-        if (isDirOrZip[0] || entries.size() > 1) {
-            if (target.isFile) {
-                throw new Exception("Nguồn nhiều file/thư mục nhưng đích lại trỏ tới 1 file đơn.");
-            }
-            return pushTreeToGitHub(token, owner, repo, branch, target.path, entries);
-        }
-
-        SourceEntry single = entries.get(0);
-        String remotePath;
-        if (target.path.isEmpty()) {
-            remotePath = single.relPath;
-        } else if (target.isFile) {
-            remotePath = target.path;
-        } else if (target.isDirectory || !target.path.contains(".")) {
-            remotePath = target.path + "/" + single.relPath;
-        } else {
-            remotePath = target.path;
-        }
-
-        String encodedPath = URLEncoder.encode(remotePath, "UTF-8").replace("+", "%20").replace("%2F", "/");
-        String getUrl = "https://api.github.com/repos/" + owner + "/" + repo + "/contents/" + encodedPath + "?ref=" + URLEncoder.encode(branch, "UTF-8");
-
-        String existingSha = null;
-        try {
-            JSONObject existingObj = new JSONObject(apiRequest("GET", getUrl, token, null));
-            existingSha = existingObj.optString("sha", null);
-        } catch (Exception ignored) {
-        }
-
-        JSONObject putBody = new JSONObject();
-        putBody.put("message", "Overwrite " + remotePath);
-        putBody.put("content", Base64.encodeToString(single.bytes, Base64.NO_WRAP));
-        putBody.put("branch", branch);
-        if (existingSha != null && !existingSha.isEmpty()) {
-            putBody.put("sha", existingSha);
-        }
-
-        String putUrl = "https://api.github.com/repos/" + owner + "/" + repo + "/contents/" + encodedPath;
-        JSONObject putRes = new JSONObject(apiRequest("PUT", putUrl, token, putBody.toString()));
-        JSONObject commitObj = putRes.optJSONObject("commit");
-        String sha = commitObj != null ? commitObj.optString("sha", "") : "";
-        log("Đã đẩy/ghi đè file -> " + remotePath + (sha.isEmpty() ? "" : " (" + sha.substring(0, Math.min(7, sha.length())) + ")"));
-        return sha;
+        return pushSourceToGitHub(token, owner, repo, branch, target, wipeAllTargetScope, isDirOrZip, entries);
     }
 
     private void actionCheckUser() throws Exception {
         String token = requireToken();
         JSONObject user = new JSONObject(apiRequest("GET", "https://api.github.com/user", token, null));
         String login = user.optString("login", "");
+        String name = user.optString("name", "");
+        if ("null".equalsIgnoreCase(name)) name = "";
         runOnUiThread(() -> etOwner.setText(login));
         savePrefs();
-        log("User hợp lệ: " + login);
+        log("User hợp lệ: " + login + (name.isEmpty() ? "" : " (" + name + ")"));
     }
 
     private void promptCreateRepo() {
         String repoName = etRepo.getText().toString().trim();
         if (repoName.isEmpty()) {
-            log("LỖI: Vui lòng nhập Tên Repository mới.");
+            log("LỖI: Vui lòng nhập Tên Repository mới!");
             return;
         }
         new AlertDialog.Builder(this)
                 .setTitle("Chọn chế độ Repository")
-                .setMessage("Tạo '" + repoName + "' dưới dạng Công khai (Public) hay Không công khai (Private)?")
-                .setPositiveButton("Public", (d, w) -> runAsync(() -> actionCreateRepo(false)))
-                .setNegativeButton("Private", (d, w) -> runAsync(() -> actionCreateRepo(true)))
+                .setMessage("Chọn chế độ cho repository '" + repoName + "':\n\n- YES: Công khai (Public)\n- NO: Không công khai (Private)")
+                .setPositiveButton("YES (Public)", (d, w) -> runAsync(() -> actionCreateRepo(false)))
+                .setNegativeButton("NO (Private)", (d, w) -> runAsync(() -> actionCreateRepo(true)))
                 .setNeutralButton("Hủy", null)
                 .show();
     }
@@ -723,6 +787,7 @@ public class MainActivity extends AppCompatActivity {
     private void actionCreateRepo(boolean isPrivate) throws Exception {
         String token = requireToken();
         String repoName = etRepo.getText().toString().trim();
+        log("Đang tạo repo '" + repoName + "' (" + (isPrivate ? "Private" : "Public") + ")...");
         JSONObject payload = new JSONObject();
         payload.put("name", repoName);
         payload.put("private", isPrivate);
@@ -737,14 +802,17 @@ public class MainActivity extends AppCompatActivity {
             etBranch.setText(defBranch);
         });
         savePrefs();
-        log("Đã tạo repo: " + res.optString("full_name", repoName) + " (" + (isPrivate ? "Private" : "Public") + ")");
+        log("Tạo thành công: " + res.optString("full_name", repoName) + " -> " + res.optString("html_url", ""));
     }
 
     private void actionRepoInfo() throws Exception {
         String token = requireToken();
         String[] orp = requireOwnerRepo(token);
         JSONObject info = new JSONObject(apiRequest("GET", "https://api.github.com/repos/" + orp[0] + "/" + orp[1], token, null));
-        log("Repo: " + info.optString("full_name") + " | Branch: " + info.optString("default_branch") + " | Private: " + info.optBoolean("private"));
+        log("Repo: " + info.optString("full_name")
+                + " | Branch mặc định: " + info.optString("default_branch")
+                + " | Private: " + info.optBoolean("private")
+                + " | URL: " + info.optString("html_url"));
     }
 
     private void actionOpenWeb() {
@@ -758,12 +826,13 @@ public class MainActivity extends AppCompatActivity {
         String owner = etOwner.getText().toString().trim();
         String repo = etRepo.getText().toString().trim();
         if (owner.isEmpty() || repo.isEmpty()) {
-            log("LỖI: Thiếu Owner hoặc Repo.");
+            log("LỖI: Vui lòng nhập Owner / Username và Tên Repository!");
             return;
         }
+        String full = owner + "/" + repo;
         new AlertDialog.Builder(this)
                 .setTitle("Xác nhận xóa Repo")
-                .setMessage("Xóa vĩnh viễn '" + owner + "/" + repo + "'?")
+                .setMessage("Bạn có chắc muốn XÓA VĨNH VIỄN repository '" + full + "' không?")
                 .setPositiveButton("Xóa", (d, w) -> runAsync(this::actionDeleteRepo))
                 .setNegativeButton("Hủy", null)
                 .show();
@@ -772,11 +841,85 @@ public class MainActivity extends AppCompatActivity {
     private void actionDeleteRepo() throws Exception {
         String token = requireToken();
         String[] orp = requireOwnerRepo(token);
-        apiRequest("DELETE", "https://api.github.com/repos/" + orp[0] + "/" + orp[1], token, null);
-        log("Đã xóa repository " + orp[0] + "/" + orp[1]);
+        String full = orp[0] + "/" + orp[1];
+        apiRequest("DELETE", "https://api.github.com/repos/" + full, token, null);
+        log("Đã xóa repository '" + full + "'.");
+    }
+
+    private void listRepoContentsRecursive(String token, String owner, String repo, String branch) {
+        try {
+            String targetBranch = resolveTargetBranch(token, owner, repo, branch);
+            String refStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/ref/heads/" + URLEncoder.encode(targetBranch, "UTF-8"), token, null);
+            String commitSha = new JSONObject(refStr).getJSONObject("object").getString("sha");
+            String commitStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/commits/" + commitSha, token, null);
+            String treeSha = new JSONObject(commitStr).getJSONObject("tree").getString("sha");
+            String treeStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/git/trees/" + treeSha + "?recursive=1", token, null);
+            JSONArray entries = new JSONObject(treeStr).optJSONArray("tree");
+
+            List<String> dirs = new ArrayList<>();
+            List<String> files = new ArrayList<>();
+            if (entries != null) {
+                for (int i = 0; i < entries.length(); i++) {
+                    JSONObject entry = entries.getJSONObject(i);
+                    String type = entry.optString("type", "");
+                    String path = entry.optString("path", "");
+                    if (path.isEmpty()) continue;
+                    if ("tree".equals(type)) dirs.add(path + "/");
+                    else if ("blob".equals(type)) files.add(path);
+                }
+            }
+
+            log("   Cây thư mục & file hiện có trên '" + owner + "/" + repo + "' (" + targetBranch + "): " + dirs.size() + " thư mục, " + files.size() + " file");
+            for (String d : dirs) {
+                log("      [DIR]  " + d);
+            }
+            for (String f : files) {
+                log("      [FILE] " + f);
+            }
+        } catch (Exception ex) {
+            log("   Không liệt kê được cây file của '" + owner + "/" + repo + "': " + ex.getMessage());
+        }
+    }
+
+    private void actionListAllRepos() throws Exception {
+        String token = requireToken();
+        List<JSONObject> all = new ArrayList<>();
+        int page = 1;
+        while (true) {
+            String resp = apiRequest("GET", "https://api.github.com/user/repos?per_page=100&sort=updated&page=" + page, token, null);
+            JSONArray arr = new JSONArray(resp);
+            if (arr.length() == 0) break;
+            for (int i = 0; i < arr.length(); i++) {
+                all.add(arr.getJSONObject(i));
+            }
+            if (arr.length() < 100) break;
+            page++;
+        }
+        log("=== DANH SÁCH TẤT CẢ REPOSITORY (" + all.size() + ") ===");
+        int idx = 1;
+        for (JSONObject r : all) {
+            String fullName = r.optString("full_name", "");
+            boolean isPriv = r.optBoolean("private", false);
+            String defBranch = r.optString("default_branch", "main");
+            String lang = r.optString("language", "-");
+            if (lang == null || lang.trim().isEmpty() || "null".equalsIgnoreCase(lang)) lang = "-";
+            String updated = r.optString("updated_at", "");
+            if (updated.length() >= 10) updated = updated.substring(0, 10);
+            String htmlUrl = r.optString("html_url", "");
+
+            log(idx + ". " + fullName + " [" + (isPriv ? "Private" : "Public") + "] | Branch: " + defBranch + " | Lang: " + lang + " | Cập nhật: " + updated);
+            log("   URL: " + htmlUrl);
+
+            String[] parts = fullName.split("/");
+            if (parts.length == 2) {
+                listRepoContentsRecursive(token, parts[0], parts[1], defBranch);
+            }
+            idx++;
+        }
     }
 
     private Date triggerFirstWorkflow(String token, String owner, String repo, String branch) throws Exception {
+        String targetBranch = resolveTargetBranch(token, owner, repo, branch);
         JSONObject wfRoot = new JSONObject(apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/actions/workflows", token, null));
         JSONArray wfs = wfRoot.optJSONArray("workflows");
         if (wfs == null || wfs.length() == 0) {
@@ -788,17 +931,16 @@ public class MainActivity extends AppCompatActivity {
 
         Date dispatchedAt = new Date();
         JSONObject body = new JSONObject();
-        body.put("ref", branch);
+        body.put("ref", targetBranch);
         apiRequest("POST", "https://api.github.com/repos/" + owner + "/" + repo + "/actions/workflows/" + wfId + "/dispatches", token, body.toString());
-        log("Đã gửi chạy workflow '" + wfName + "' trên nhánh '" + branch + "'.");
+        log("Đã gửi chạy workflow '" + wfName + "' trên nhánh '" + targetBranch + "'.");
         return dispatchedAt;
     }
 
     private void actionRunWorkflow() throws Exception {
         String token = requireToken();
         String[] orp = requireOwnerRepo(token);
-        String branch = etBranch.getText().toString().trim().isEmpty() ? "main" : etBranch.getText().toString().trim();
-        triggerFirstWorkflow(token, orp[0], orp[1], branch);
+        triggerFirstWorkflow(token, orp[0], orp[1], etBranch.getText().toString().trim());
     }
 
     private void actionStatus() throws Exception {
@@ -811,34 +953,169 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         JSONObject r = runs.getJSONObject(0);
-        log("Run #" + r.optLong("id") + " | Status: " + r.optString("status") + " | Conclusion: " + r.optString("conclusion"));
+        log("Run #" + r.optLong("id")
+                + " | Status: " + r.optString("status")
+                + " | Conclusion: " + r.optString("conclusion")
+                + " | URL: " + r.optString("html_url"));
     }
 
-    private long waitRunByHeadShaOrBranch(String token, String owner, String repo, String headSha, String branch, Date afterUtc) throws Exception {
+    private void logFailedWorkflowDetails(String token, String owner, String repo, long runId, String conclusion) {
+        log("   === CHI TIẾT LỖI WORKFLOW RUN #" + runId + " (" + conclusion + ") ===");
+        try {
+            String jobsStr = apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/actions/runs/" + runId + "/jobs?per_page=50", token, null);
+            JSONArray jobs = new JSONObject(jobsStr).optJSONArray("jobs");
+            if (jobs == null) return;
+
+            for (int i = 0; i < jobs.length(); i++) {
+                JSONObject job = jobs.getJSONObject(i);
+                String jName = job.optString("name", "Job");
+                String jConc = job.optString("conclusion", "");
+                long jobId = job.optLong("id", 0);
+
+                if ("failure".equals(jConc) || "cancelled".equals(jConc) || "timed_out".equals(jConc)) {
+                    log("   [JOB FAIL] " + jName + " -> " + jConc);
+                    JSONArray steps = job.optJSONArray("steps");
+                    if (steps != null) {
+                        for (int s = 0; s < steps.length(); s++) {
+                            JSONObject step = steps.getJSONObject(s);
+                            String sName = step.optString("name", "Step");
+                            String sConc = step.optString("conclusion", "");
+                            if ("failure".equals(sConc) || "cancelled".equals(sConc) || "timed_out".equals(sConc)) {
+                                log("      [STEP FAIL] " + sName + " (" + sConc + ")");
+                            }
+                        }
+                    }
+
+                    if (jobId > 0) {
+                        try {
+                            String rawLog = new String(downloadBytes("https://api.github.com/repos/" + owner + "/" + repo + "/actions/jobs/" + jobId + "/logs", token), StandardCharsets.UTF_8);
+                            if (!rawLog.trim().isEmpty()) {
+                                String[] lines = rawLog.split("\\r?\\n");
+                                int matched = 0;
+                                for (String line : lines) {
+                                    String low = line.toLowerCase(Locale.ROOT);
+                                    boolean isErr = low.contains("error") || low.contains("failed") || low.contains("exception")
+                                            || low.contains("exit code") || low.contains("aapt") || low.contains("resource")
+                                            || low.contains("##[error]");
+                                    if (isErr) {
+                                        log("         " + line.trim());
+                                        matched++;
+                                        if (matched >= 60) break;
+                                    }
+                                }
+                                if (matched == 0) {
+                                    int start = Math.max(0, lines.length - 25);
+                                    for (int k = start; k < lines.length; k++) {
+                                        if (!lines[k].trim().isEmpty()) {
+                                            log("         " + lines[k].trim());
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (Exception lex) {
+                            log("      Không đọc được raw log job #" + jobId + ": " + lex.getMessage());
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log("   Không lấy được chi tiết job/step: " + ex.getMessage());
+        }
+    }
+
+    private long waitWorkflowCompleted(String token, String owner, String repo, String headSha) throws Exception {
         while (true) {
             Thread.sleep(8000);
-            String url = (headSha != null && !headSha.isEmpty())
-                    ? "https://api.github.com/repos/" + owner + "/" + repo + "/actions/runs?head_sha=" + headSha
-                    : "https://api.github.com/repos/" + owner + "/" + repo + "/actions/runs?branch=" + URLEncoder.encode(branch, "UTF-8") + "&per_page=5";
-            JSONObject root = new JSONObject(apiRequest("GET", url, token, null));
-            JSONArray runs = root.optJSONArray("workflow_runs");
+            String url = "https://api.github.com/repos/" + owner + "/" + repo + "/actions/runs?head_sha=" + headSha;
+            JSONArray runs = new JSONObject(apiRequest("GET", url, token, null)).optJSONArray("workflow_runs");
             if (runs == null || runs.length() == 0) {
-                log("   Đang đợi GitHub Actions nhận run...");
+                log("   Đang đợi GitHub Actions nhận commit...");
                 continue;
             }
             JSONObject latest = runs.getJSONObject(0);
-            long runId = latest.optLong("id");
+            long runId = latest.getLong("id");
             String status = latest.optString("status", "");
             String conclusion = latest.optString("conclusion", "");
             log("   Run #" + runId + " - Status: " + status + (conclusion.isEmpty() ? "" : " (" + conclusion + ")"));
 
             if ("completed".equals(status)) {
                 if (!"success".equals(conclusion)) {
-                    throw new Exception("Workflow kết thúc với trạng thái: " + conclusion);
+                    logFailedWorkflowDetails(token, owner, repo, runId, conclusion);
+                    throw new Exception("Workflow kết thúc với trạng thái: " + conclusion + " (xem chi tiết lỗi ở log trên).");
                 }
                 return runId;
             }
         }
+    }
+
+    private long waitLatestBranchRunCompleted(String token, String owner, String repo, String branch, Date dispatchedAtUtc) throws Exception {
+        String targetBranch = resolveTargetBranch(token, owner, repo, branch);
+        Long trackedRunId = null;
+        while (true) {
+            Thread.sleep(8000);
+            String url = "https://api.github.com/repos/" + owner + "/" + repo + "/actions/runs?branch=" + URLEncoder.encode(targetBranch, "UTF-8") + "&per_page=5";
+            JSONArray runs = new JSONObject(apiRequest("GET", url, token, null)).optJSONArray("workflow_runs");
+
+            JSONObject targetRun = null;
+            if (runs != null) {
+                for (int i = 0; i < runs.length(); i++) {
+                    JSONObject r = runs.getJSONObject(i);
+                    long id = r.getLong("id");
+                    if (trackedRunId != null && id == trackedRunId) {
+                        targetRun = r;
+                        break;
+                    }
+                    if (trackedRunId == null) {
+                        String createdStr = r.optString("created_at", "");
+                        if (!createdStr.isEmpty()) {
+                            Date createdDate = parseIsoDate(createdStr);
+                            if (createdDate != null && createdDate.getTime() >= dispatchedAtUtc.getTime() - 10000L) {
+                                trackedRunId = id;
+                                targetRun = r;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (targetRun == null) {
+                log("   Đang đợi GitHub Actions khởi tạo run trên nhánh '" + targetBranch + "'...");
+                continue;
+            }
+
+            long runId = targetRun.getLong("id");
+            String status = targetRun.optString("status", "");
+            String conclusion = targetRun.optString("conclusion", "");
+            log("   Run #" + runId + " - Status: " + status + (conclusion.isEmpty() ? "" : " (" + conclusion + ")"));
+
+            if ("completed".equals(status)) {
+                if (!"success".equals(conclusion)) {
+                    logFailedWorkflowDetails(token, owner, repo, runId, conclusion);
+                    throw new Exception("Workflow kết thúc với trạng thái: " + conclusion + " (xem chi tiết lỗi ở log trên).");
+                }
+                return runId;
+            }
+        }
+    }
+
+    private Date parseIsoDate(String isoStr) {
+        String[] patterns = {
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                "yyyy-MM-dd'T'HH:mm:ssXXX"
+        };
+        for (String p : patterns) {
+            try {
+                SimpleDateFormat sdf = new SimpleDateFormat(p, Locale.US);
+                if (p.endsWith("'Z'")) {
+                    sdf.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                }
+                return sdf.parse(isoStr);
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
     }
 
     private void saveFileToDownloads(String subFolder, String fileName, byte[] data, List<String> savedPaths) throws Exception {
@@ -881,11 +1158,11 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void downloadArtifactForRun(String token, String owner, String repo, long runId) throws Exception {
+    private void downloadRunArtifact(String token, String owner, String repo, long runId) throws Exception {
         JSONObject artRoot = new JSONObject(apiRequest("GET", "https://api.github.com/repos/" + owner + "/" + repo + "/actions/runs/" + runId + "/artifacts", token, null));
         JSONArray arts = artRoot.optJSONArray("artifacts");
         if (arts == null || arts.length() == 0) {
-            throw new Exception("Không có Artifact nào cho Run #" + runId);
+            throw new Exception("Không tìm thấy Artifact nào cho lượt chạy này.");
         }
         JSONObject first = arts.getJSONObject(0);
         String artName = first.optString("name", "artifact");
@@ -914,7 +1191,7 @@ public class MainActivity extends AppCompatActivity {
         if (savedPaths.isEmpty()) {
             throw new Exception("Gói Artifact rỗng, không có file bên trong.");
         }
-        log("Đã tải & giải nén '" + artName + "' (" + savedPaths.size() + " file):");
+        log("Đã tải và giải nén '" + artName + "' (" + savedPaths.size() + " file) vào Download/" + subFolder + ":");
         for (String p : savedPaths) {
             log("   -> " + p);
         }
@@ -925,50 +1202,21 @@ public class MainActivity extends AppCompatActivity {
         String[] orp = requireOwnerRepo(token);
         JSONObject root = new JSONObject(apiRequest("GET", "https://api.github.com/repos/" + orp[0] + "/" + orp[1] + "/actions/runs?per_page=1", token, null));
         JSONArray runs = root.optJSONArray("workflow_runs");
-        if (runs == null || runs.length() == 0) throw new Exception("Không có run nào.");
-        long runId = runs.getJSONObject(0).optLong("id");
-        downloadArtifactForRun(token, orp[0], orp[1], runId);
-    }
-
-    private void actionListAllRepos() throws Exception {
-        String token = requireToken();
-        List<JSONObject> all = new ArrayList<>();
-        int page = 1;
-        while (true) {
-            String resp = apiRequest("GET", "https://api.github.com/user/repos?per_page=100&sort=updated&page=" + page, token, null);
-            JSONArray arr = new JSONArray(resp);
-            if (arr.length() == 0) break;
-            for (int i = 0; i < arr.length(); i++) {
-                all.add(arr.getJSONObject(i));
-            }
-            if (arr.length() < 100) break;
-            page++;
-        }
-        log("=== DANH SÁCH TẤT CẢ REPOSITORY (" + all.size() + ") ===");
-        int idx = 1;
-        for (JSONObject r : all) {
-            String fullName = r.optString("full_name", "");
-            boolean isPriv = r.optBoolean("private", false);
-            String defBranch = r.optString("default_branch", "main");
-            String lang = r.optString("language", "");
-            if (lang == null || lang.isEmpty() || "null".equalsIgnoreCase(lang)) lang = "-";
-            String updated = r.optString("updated_at", "");
-            if (updated.length() >= 10) updated = updated.substring(0, 10);
-            String htmlUrl = r.optString("html_url", "");
-            log(idx + ". " + fullName + " [" + (isPriv ? "Private" : "Public") + "] | Branch: " + defBranch + " | Lang: " + lang + " | Cập nhật: " + updated);
-            log("   URL: " + htmlUrl);
-            idx++;
-        }
+        if (runs == null || runs.length() == 0) throw new Exception("Không có lượt chạy workflow nào.");
+        long runId = runs.getJSONObject(0).getLong("id");
+        downloadRunArtifact(token, orp[0], orp[1], runId);
     }
 
     private void actionCreateRelease() throws Exception {
         String token = requireToken();
         String[] orp = requireOwnerRepo(token);
-        String tag = etTag.getText().toString().trim().isEmpty() ? "v1.0.0" : etTag.getText().toString().trim();
+        String rawTag = etTag.getText().toString().trim();
+        String tag = rawTag.isEmpty() ? "v1.0.0" : rawTag;
+        String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
         JSONObject body = new JSONObject();
         body.put("tag_name", tag);
         body.put("name", "Release " + tag);
-        body.put("body", "Automated build " + tag);
+        body.put("body", "Automated build " + tag + " (" + ts + ")");
         body.put("draft", false);
         body.put("prerelease", false);
         JSONObject res = new JSONObject(apiRequest("POST", "https://api.github.com/repos/" + orp[0] + "/" + orp[1] + "/releases", token, body.toString()));
@@ -978,28 +1226,37 @@ public class MainActivity extends AppCompatActivity {
     private void actionBuildFromRepo() throws Exception {
         String token = requireToken();
         String[] orp = requireOwnerRepo(token);
-        String branch = etBranch.getText().toString().trim().isEmpty() ? "main" : etBranch.getText().toString().trim();
-        log("Bước 1/3: Kích hoạt workflow trên " + orp[0] + "/" + orp[1] + " (" + branch + ")...");
-        Date dispatchedAt = triggerFirstWorkflow(token, orp[0], orp[1], branch);
-        log("Bước 2/3: Đợi build APK...");
-        long runId = waitRunByHeadShaOrBranch(token, orp[0], orp[1], null, branch, dispatchedAt);
-        log("Bước 3/3: Tải & giải nén Artifact...");
-        downloadArtifactForRun(token, orp[0], orp[1], runId);
+        String owner = orp[0];
+        String repo = orp[1];
+        String branch = resolveTargetBranch(token, owner, repo, etBranch.getText().toString().trim());
+
+        log("Bước 1/3: Kích hoạt workflow theo code hiện có trên '" + owner + "/" + repo + "' (nhánh '" + branch + "')...");
+        Date dispatchedAtUtc = triggerFirstWorkflow(token, owner, repo, branch);
+
+        log("Bước 2/3: Đợi GitHub Actions build APK từ repo...");
+        long runId = waitLatestBranchRunCompleted(token, owner, repo, branch, dispatchedAtUtc);
+
+        log("Bước 3/3: Tải và giải nén Artifact...");
+        downloadRunArtifact(token, owner, repo, runId);
     }
 
     private void actionFullFlow() throws Exception {
         String token = requireToken();
-        TargetInfo target = parseTarget(etRemoteTarget.getText().toString());
-        applyTargetToInputs(target);
+        TargetInfo parsed = parseTarget(etRemoteTarget.getText().toString());
+        applyTargetToInputs(parsed);
         String[] orp = requireOwnerRepo(token);
-        String branch = etBranch.getText().toString().trim().isEmpty() ? "main" : etBranch.getText().toString().trim();
+        String owner = orp[0];
+        String repo = orp[1];
+        String branch = resolveTargetBranch(token, owner, repo, etBranch.getText().toString().trim());
 
-        log("Bước 1/3: Đẩy/ghi đè code lên GitHub...");
-        String headSha = actionPushSource(false);
+        log("Bước 1/3: Xóa sạch toàn bộ nội dung đích và đẩy mới toàn bộ...");
+        String headSha = actionPushSource(true);
+
         log("Bước 2/3: Đợi GitHub Actions build APK...");
-        long runId = waitRunByHeadShaOrBranch(token, orp[0], orp[1], headSha, branch, new Date());
-        log("Bước 3/3: Tải & giải nén Artifact...");
-        downloadArtifactForRun(token, orp[0], orp[1], runId);
+        long runId = waitWorkflowCompleted(token, owner, repo, headSha);
+
+        log("Bước 3/3: Tải và giải nén Artifact...");
+        downloadRunArtifact(token, owner, repo, runId);
     }
 
     @Override
