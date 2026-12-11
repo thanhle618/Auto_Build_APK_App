@@ -3,6 +3,7 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
     }
 }
 dependencyResolutionManagement {
@@ -10,6 +11,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
     }
 }
 rootProject.name = "Auto_Build_APK_App"
