@@ -58,7 +58,7 @@
                 android:paddingEnd="8dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp"
-                android:text="v3.0"
+                android:text="v3.1"
                 android:textColor="#38BDF8"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -237,11 +237,32 @@
                 android:id="@+id/etRemoteTarget"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="Đích đến ( /Thư mục con hoặc URL GitHub )"
+                android:hint="Đích đến ( /Thư mục con hoặc URL GitHub đầy đủ )"
                 android:textColor="#F8FAFC"
                 android:textColorHint="#64748B"
                 android:textSize="13sp"
+                android:singleLine="true"
+                android:scrollHorizontally="true"
+                android:ellipsize="none"
                 android:paddingBottom="4dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Chọn nhanh đích đến / link đã quét (xem đủ chuỗi):"
+                android:textColor="#94A3B8"
+                android:textSize="11sp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp" />
+
+            <Spinner
+                android:id="@+id/spRemoteTarget"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:background="#1E293B"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:layout_marginBottom="4dp" />
 
             <EditText
                 android:id="@+id/etToken"
