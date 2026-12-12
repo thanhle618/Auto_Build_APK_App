@@ -1588,7 +1588,6 @@ public class MainActivity extends AppCompatActivity {
                     if (safeName.toLowerCase(Locale.ROOT).endsWith(".apk")) {
                         apkIndex++;
                         finalName = (apkIndex == 1 ? baseApkPrefix : (baseApkPrefix + "_" + apkIndex)) + ".apk";
-                        attachApkToRelease(token, owner, repo, tag, finalName, fileBytes);
                     }
                     saveFileToDownloads(subFolder, finalName, fileBytes, savedPaths);
                 }
@@ -1637,7 +1636,7 @@ public class MainActivity extends AppCompatActivity {
         log("Bước 2/3: Đợi GitHub Actions build APK từ repo...");
         long runId = waitLatestBranchRunCompleted(token, owner, repo, branch, dispatchedAtUtc);
 
-        log("Bước 3/3: Tải, đổi tên APK theo Repo + Tag và đính kèm Release...");
+        log("Bước 3/3: Tải và đổi tên APK theo Repo + Tag...");
         downloadRunArtifact(token, owner, repo, runId);
     }
 
@@ -1656,7 +1655,7 @@ public class MainActivity extends AppCompatActivity {
         log("Bước 2/3: Đợi GitHub Actions build APK...");
         long runId = waitWorkflowCompleted(token, owner, repo, headSha);
 
-        log("Bước 3/3: Tải, đổi tên APK theo Repo + Tag và đính kèm Release...");
+        log("Bước 3/3: Tải và đổi tên APK theo Repo + Tag...");
         downloadRunArtifact(token, owner, repo, runId);
     }
 
