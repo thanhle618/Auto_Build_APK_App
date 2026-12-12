@@ -401,7 +401,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String sanitizeNamePart(String raw) {
         if (raw == null || raw.trim().isEmpty()) return "app";
-        String cleaned = raw.trim().replaceAll("[\\/:*?"<>|\s]+", "_").replaceAll("^_+|_+$", "");
+        String cleaned = raw.trim().replaceAll("[\\\\/:*?\"<>|\\s]+", "_").replaceAll("^_+|_+$", "");
         return cleaned.isEmpty() ? "app" : cleaned;
     }
 
@@ -467,7 +467,7 @@ public class MainActivity extends AppCompatActivity {
         List<String> cached = new ArrayList<>();
         String rawHist = prefs.getString("remote_target_history", "");
         if (rawHist != null && !rawHist.trim().isEmpty()) {
-            for (String line : rawHist.split("\n")) {
+            for (String line : rawHist.split("\\n")) {
                 if (!line.trim().isEmpty()) {
                     cached.add(line.trim());
                 }
@@ -492,8 +492,7 @@ public class MainActivity extends AppCompatActivity {
         int cnt = 0;
         for (String key : hist.keySet()) {
             if (cnt++ >= 30) break;
-            if (sb.length() > 0) sb.append('
-');
+            if (sb.length() > 0) sb.append('\n');
             sb.append(key);
         }
 
@@ -512,8 +511,7 @@ public class MainActivity extends AppCompatActivity {
     private void log(String msg) {
         String ts = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
         runOnUiThread(() -> {
-            etLog.append("[" + ts + "] " + msg + "
-");
+            etLog.append("[" + ts + "] " + msg + "\n");
             etLog.setSelection(etLog.getText().length());
         });
     }
@@ -576,7 +574,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String normalizeRemotePath(String raw) {
         if (raw == null) return "";
-        return raw.trim().replace("\", "/").replaceAll("^/+|/+$", "");
+        return raw.trim().replace("\\", "/").replaceAll("^/+|/+$", "");
     }
 
     private TargetInfo parseTarget(String raw) {
@@ -620,7 +618,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         info.path = normalizeRemotePath(t);
-        info.isDirectory = t.endsWith("/") || t.endsWith("\");
+        info.isDirectory = t.endsWith("/") || t.endsWith("\\");
         return info;
     }
 
@@ -759,8 +757,7 @@ public class MainActivity extends AppCompatActivity {
         try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
             String line;
             while ((line = br.readLine()) != null) {
-                sb.append(line).append("
-");
+                sb.append(line).append("\n");
             }
         }
         return sb.toString().trim();
@@ -778,7 +775,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean isIgnoredPath(String relPath) {
-        String norm = "/" + relPath.replace("\", "/") + "/";
+        String norm = "/" + relPath.replace("\\", "/") + "/";
         String[] ignored = {"/.git/", "/build/", "/.gradle/", "/.idea/", "/APK_Output/", "/bin/", "/obj/"};
         for (String ig : ignored) {
             if (norm.contains(ig)) return true;
@@ -832,7 +829,7 @@ public class MainActivity extends AppCompatActivity {
                     zis.closeEntry();
                     continue;
                 }
-                String rel = entry.getName().replace("\", "/").replaceAll("^/+", "");
+                String rel = entry.getName().replace("\\", "/").replaceAll("^/+", "");
                 if (!rel.isEmpty() && !isIgnoredPath(rel)) {
                     list.add(new SourceEntry(rel, readAllStreamBytes(zis)));
                 }
@@ -1135,10 +1132,7 @@ public class MainActivity extends AppCompatActivity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Chọn chế độ Repository")
-                .setMessage("Chọn chế độ cho repository '" + repoName + "':
-
-- YES: Công khai (Public)
-- NO: Không công khai (Private)")
+                .setMessage("Chọn chế độ cho repository '" + repoName + "':\n\n- YES: Công khai (Public)\n- NO: Không công khai (Private)")
                 .setPositiveButton("YES (Public)", (d, w) -> runAsync(() -> actionCreateRepo(false)))
                 .setNegativeButton("NO (Private)", (d, w) -> runAsync(() -> actionCreateRepo(true)))
                 .setNeutralButton("Hủy", null)
@@ -1344,7 +1338,7 @@ public class MainActivity extends AppCompatActivity {
                         try {
                             String rawLog = new String(downloadBytes("https://api.github.com/repos/" + owner + "/" + repo + "/actions/jobs/" + jobId + "/logs", token), StandardCharsets.UTF_8);
                             if (!rawLog.trim().isEmpty()) {
-                                String[] lines = rawLog.split("\r?\n");
+                                String[] lines = rawLog.split("\\r?\\n");
                                 int matched = 0;
                                 for (String line : lines) {
                                     String low = line.toLowerCase(Locale.ROOT);
