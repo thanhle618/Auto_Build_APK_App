@@ -258,8 +258,7 @@ public class MainActivity extends AppCompatActivity {
             }
         } catch (Throwable t) {
             if (etLog != null) {
-                etLog.append("[STARTUP ERROR] " + android.util.Log.getStackTraceString(t) + "
-");
+                etLog.append("[STARTUP ERROR] " + android.util.Log.getStackTraceString(t) + "\n");
             }
         }
     }
