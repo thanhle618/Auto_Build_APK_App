@@ -21,7 +21,8 @@ import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
+import android.widget.Filter;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ProgressBar;
@@ -70,7 +71,8 @@ public class MainActivity extends AppCompatActivity {
     private EditText etSourcePath, etOwner, etRepo, etBranch, etTag, etRemoteTarget, etToken;
     private TextView etLog;
     private NestedScrollView svLog;
-    private Spinner spRemoteTarget, spRepoList;
+    private AutoCompleteTextView actvRemoteTarget;
+    private AutoCompleteTextView actvRepoList;
     private ProgressBar progressBar;
     private Uri pickedFileUri;
     private Uri pickedTreeUri;
@@ -81,11 +83,11 @@ public class MainActivity extends AppCompatActivity {
 
     private final List<String> remoteTargetOptions = new ArrayList<>();
     private ArrayAdapter<String> remoteTargetAdapter;
-    private boolean isUpdatingTargetSpinner = false;
+    private boolean isUpdatingTargetList = false;
     private final List<String> repoOptions = new ArrayList<>();
     private final LinkedHashMap<String, String> repoDefaultBranches = new LinkedHashMap<>();
     private ArrayAdapter<String> repoAdapter;
-    private boolean isUpdatingRepoSpinner = false;
+    private boolean isUpdatingRepoList = false;
     private boolean isAutoFetching = false;
     private String lastAutoFetchedToken = "";
     private Runnable autoFetchRunnable;
@@ -152,8 +154,8 @@ public class MainActivity extends AppCompatActivity {
         etBranch = findViewById(R.id.etBranch);
         etTag = findViewById(R.id.etTag);
         etRemoteTarget = findViewById(R.id.etRemoteTarget);
-        spRemoteTarget = findViewById(R.id.spRemoteTarget);
-        spRepoList = findViewById(R.id.spRepoList);
+        actvRemoteTarget = findViewById(R.id.actvRemoteTarget);
+        actvRepoList = findViewById(R.id.actvRepoList);
         etToken = findViewById(R.id.etToken);
         etLog = findViewById(R.id.etLog);
         svLog = findViewById(R.id.svLog);
@@ -168,8 +170,60 @@ public class MainActivity extends AppCompatActivity {
             return false;
         });
 
-        setupRepoSpinner();
-        setupRemoteTargetSpinner();
+        setupRepoAutoComplete();
+        findViewById(R.id.btnShowRepoDropdown).setOnClickListener(v -> {
+            actvRepoList.requestFocus();
+            actvRepoList.showDropDown();
+        });
+        etRepo.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (isUpdatingRepoList) return;
+                String typedRepo = s != null ? s.toString().trim() : "";
+                String ownerVal = etOwner.getText().toString().trim();
+                String displayVal = typedRepo.isEmpty() ? "" : (ownerVal.isEmpty() ? typedRepo : ownerVal + "/" + typedRepo);
+                isUpdatingRepoList = true;
+                try {
+                    if (!actvRepoList.getText().toString().equals(displayVal)) {
+                        actvRepoList.setText(displayVal, false);
+                    }
+                } finally {
+                    isUpdatingRepoList = false;
+                }
+            }
+        });
+        setupRemoteTargetAutoComplete();
+        findViewById(R.id.btnShowTargetDropdown).setOnClickListener(v -> {
+            actvRemoteTarget.requestFocus();
+            actvRemoteTarget.showDropDown();
+        });
+        etRemoteTarget.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (isUpdatingTargetList) return;
+                String typed = s != null ? s.toString().trim() : "";
+                isUpdatingTargetList = true;
+                try {
+                    if (!actvRemoteTarget.getText().toString().equals(typed)) {
+                        actvRemoteTarget.setText(typed, false);
+                    }
+                } finally {
+                    isUpdatingTargetList = false;
+                }
+            }
+        });
 
         findViewById(R.id.btnPickDir).setOnClickListener(v -> dirPickerLauncher.launch(null));
         findViewById(R.id.btnPickFile).setOnClickListener(v -> filePickerLauncher.launch(new String[]{"*/*"}));
@@ -211,9 +265,93 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void setupRepoSpinner() {
+    private void applySelectedRepoEntry(String selectedFull) {
+        if (selectedFull == null || selectedFull.trim().isEmpty()) return;
+        String clean = selectedFull.trim();
+        String[] parts = clean.split("/");
+        String ow = "";
+        String rp = clean;
+        if (parts.length == 2) {
+            ow = parts[0].trim();
+            rp = parts[1].trim();
+            etOwner.setText(ow);
+        }
+        etRepo.setText(rp);
+        String defBr = repoDefaultBranches.get(clean);
+        if (defBr == null || defBr.isEmpty()) {
+            for (String key : repoDefaultBranches.keySet()) {
+                if (key.endsWith("/" + rp)) {
+                    defBr = repoDefaultBranches.get(key);
+                    break;
+                }
+            }
+        }
+        if (defBr != null && !defBr.isEmpty()) {
+            etBranch.setText(defBr);
+        }
+        savePrefs();
+        final String tok = etToken.getText().toString().trim();
+        final String finalOw = ow.isEmpty() ? etOwner.getText().toString().trim() : ow;
+        final String finalBr = (defBr != null && !defBr.isEmpty()) ? defBr : etBranch.getText().toString().trim();
+        if (tok.length() >= 10 && !finalOw.isEmpty() && !rp.isEmpty()) {
+            executor.execute(() -> updateRemoteTargetOptions(scanRepoPaths(tok, finalOw, rp, finalBr), "/"));
+        }
+    }
+
+    private void setupRepoAutoComplete() {
         repoOptions.clear();
         repoAdapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, repoOptions) {
+            private final List<String> allItems = new ArrayList<>();
+            private final Filter repoFilter = new Filter() {
+                @Override
+                protected FilterResults performFiltering(CharSequence constraint) {
+                    FilterResults results = new FilterResults();
+                    synchronized (allItems) {
+                        if (constraint == null || constraint.toString().trim().isEmpty()) {
+                            List<String> copy = new ArrayList<>(allItems);
+                            results.values = copy;
+                            results.count = copy.size();
+                        } else {
+                            String q = constraint.toString().trim().toLowerCase(Locale.ROOT);
+                            List<String> filtered = new ArrayList<>();
+                            for (String item : allItems) {
+                                if (item.toLowerCase(Locale.ROOT).contains(q)) {
+                                    filtered.add(item);
+                                }
+                            }
+                            results.values = filtered;
+                            results.count = filtered.size();
+                        }
+                    }
+                    return results;
+                }
+
+                @Override
+                @SuppressWarnings("unchecked")
+                protected void publishResults(CharSequence constraint, FilterResults results) {
+                    repoOptions.clear();
+                    if (results != null && results.values != null) {
+                        repoOptions.addAll((List<String>) results.values);
+                    }
+                    notifyDataSetChanged();
+                }
+            };
+
+            public void setSourceItems(List<String> items) {
+                synchronized (allItems) {
+                    allItems.clear();
+                    if (items != null) allItems.addAll(items);
+                }
+                repoOptions.clear();
+                if (items != null) repoOptions.addAll(items);
+                notifyDataSetChanged();
+            }
+
+            @Override
+            public Filter getFilter() {
+                return repoFilter;
+            }
+
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 View view = super.getView(position, convertView, parent);
@@ -252,44 +390,50 @@ public class MainActivity extends AppCompatActivity {
                 return hsv;
             }
         };
-        spRepoList.setAdapter(repoAdapter);
-        spRepoList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (isUpdatingRepoSpinner) return;
-                if (position >= 0 && position < repoOptions.size()) {
-                    String selectedFull = repoOptions.get(position);
-                    String[] parts = selectedFull.split("/");
-                    if (parts.length == 2) {
-                        etOwner.setText(parts[0]);
-                        etRepo.setText(parts[1]);
-                        String defBr = repoDefaultBranches.get(selectedFull);
-                        if (defBr != null && !defBr.isEmpty()) {
-                            etBranch.setText(defBr);
-                        }
-                        savePrefs();
-                        final String tok = etToken.getText().toString().trim();
-                        final String ow = parts[0];
-                        final String rp = parts[1];
-                        final String br = (defBr != null && !defBr.isEmpty()) ? defBr : etBranch.getText().toString().trim();
-                        if (tok.length() >= 10) {
-                            executor.execute(() -> updateRemoteTargetOptions(scanRepoPaths(tok, ow, rp, br), "/"));
-                        }
-                    } else {
-                        etRepo.setText(selectedFull);
-                        savePrefs();
-                    }
+        actvRepoList.setAdapter(repoAdapter);
+        actvRepoList.setOnItemClickListener((parent, view, position, id) -> {
+            if (isUpdatingRepoList) return;
+            if (position >= 0 && position < repoOptions.size()) {
+                String selectedFull = repoOptions.get(position);
+                isUpdatingRepoList = true;
+                try {
+                    actvRepoList.setText(selectedFull, false);
+                } finally {
+                    isUpdatingRepoList = false;
                 }
+                applySelectedRepoEntry(selectedFull);
             }
+        });
+        actvRepoList.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
 
             @Override
-            public void onNothingSelected(AdapterView<?> parent) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (isUpdatingRepoList) return;
+                String raw = s != null ? s.toString().trim() : "";
+                isUpdatingRepoList = true;
+                try {
+                    if (raw.contains("/")) {
+                        String[] parts = raw.split("/", 2);
+                        if (!parts[0].trim().isEmpty()) etOwner.setText(parts[0].trim());
+                        etRepo.setText(parts[1].trim());
+                    } else {
+                        etRepo.setText(raw);
+                    }
+                } finally {
+                    isUpdatingRepoList = false;
+                }
+            }
         });
     }
 
     private void updateRepoListOptions(List<JSONObject> repos) {
         runOnUiThread(() -> {
-            isUpdatingRepoSpinner = true;
+            isUpdatingRepoList = true;
             try {
                 LinkedHashMap<String, Boolean> unique = new LinkedHashMap<>();
                 String curOwner = etOwner.getText().toString().trim();
@@ -308,33 +452,86 @@ public class MainActivity extends AppCompatActivity {
                         }
                     }
                 }
-                repoOptions.clear();
-                repoOptions.addAll(unique.keySet());
-                repoAdapter.notifyDataSetChanged();
-
-                int idx = -1;
-                if (!targetFull.isEmpty()) {
-                    for (int i = 0; i < repoOptions.size(); i++) {
-                        String item = repoOptions.get(i);
-                        if (item.equalsIgnoreCase(targetFull) || (!curRepo.isEmpty() && item.endsWith("/" + curRepo))) {
-                            idx = i;
-                            break;
-                        }
-                    }
+                List<String> fullList = new ArrayList<>(unique.keySet());
+                ((ArrayAdapter<String>) actvRepoList.getAdapter()).notifyDataSetChanged();
+                // Update source items via custom method
+                if (actvRepoList.getAdapter() instanceof ArrayAdapter) {
+                    try {
+                        java.lang.reflect.Method m = actvRepoList.getAdapter().getClass().getMethod("setSourceItems", List.class);
+                        m.invoke(actvRepoList.getAdapter(), fullList);
+                    } catch (Exception ignored) { }
                 }
-                if (idx >= 0) {
-                    spRepoList.setSelection(idx, false);
+                if (!targetFull.isEmpty() && actvRepoList.getText().toString().trim().isEmpty()) {
+                    actvRepoList.setText(targetFull, false);
                 }
             } finally {
-                isUpdatingRepoSpinner = false;
+                isUpdatingRepoList = false;
             }
         });
     }
 
-    private void setupRemoteTargetSpinner() {
+    private void applySelectedTargetEntry(String selected) {
+        if (selected == null) return;
+        String clean = selected.trim();
+        etRemoteTarget.setText(clean);
+        applyTargetToInputs(parseTarget(clean));
+    }
+
+    private void setupRemoteTargetAutoComplete() {
         remoteTargetOptions.clear();
         remoteTargetOptions.add("/");
         remoteTargetAdapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, remoteTargetOptions) {
+            private final List<String> allItems = new ArrayList<>();
+            private final Filter targetFilter = new Filter() {
+                @Override
+                protected FilterResults performFiltering(CharSequence constraint) {
+                    FilterResults results = new FilterResults();
+                    synchronized (allItems) {
+                        if (constraint == null || constraint.toString().trim().isEmpty()) {
+                            List<String> copy = new ArrayList<>(allItems);
+                            results.values = copy;
+                            results.count = copy.size();
+                        } else {
+                            String q = constraint.toString().trim().toLowerCase(Locale.ROOT);
+                            List<String> filtered = new ArrayList<>();
+                            for (String item : allItems) {
+                                if (item.toLowerCase(Locale.ROOT).contains(q)) {
+                                    filtered.add(item);
+                                }
+                            }
+                            results.values = filtered;
+                            results.count = filtered.size();
+                        }
+                    }
+                    return results;
+                }
+
+                @Override
+                @SuppressWarnings("unchecked")
+                protected void publishResults(CharSequence constraint, FilterResults results) {
+                    remoteTargetOptions.clear();
+                    if (results != null && results.values != null) {
+                        remoteTargetOptions.addAll((List<String>) results.values);
+                    }
+                    notifyDataSetChanged();
+                }
+            };
+
+            public void setSourceItems(List<String> items) {
+                synchronized (allItems) {
+                    allItems.clear();
+                    if (items != null) allItems.addAll(items);
+                }
+                remoteTargetOptions.clear();
+                if (items != null) remoteTargetOptions.addAll(items);
+                notifyDataSetChanged();
+            }
+
+            @Override
+            public Filter getFilter() {
+                return targetFilter;
+            }
+
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 View view = super.getView(position, convertView, parent);
@@ -373,26 +570,44 @@ public class MainActivity extends AppCompatActivity {
                 return hsv;
             }
         };
-        spRemoteTarget.setAdapter(remoteTargetAdapter);
-        spRemoteTarget.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (isUpdatingTargetSpinner) return;
-                if (position >= 0 && position < remoteTargetOptions.size()) {
-                    String selected = remoteTargetOptions.get(position);
-                    etRemoteTarget.setText(selected);
-                    applyTargetToInputs(parseTarget(selected));
+        actvRemoteTarget.setAdapter(remoteTargetAdapter);
+        actvRemoteTarget.setOnItemClickListener((parent, view, position, id) -> {
+            if (isUpdatingTargetList) return;
+            if (position >= 0 && position < remoteTargetOptions.size()) {
+                String selected = remoteTargetOptions.get(position);
+                isUpdatingTargetList = true;
+                try {
+                    actvRemoteTarget.setText(selected, false);
+                } finally {
+                    isUpdatingTargetList = false;
                 }
+                applySelectedTargetEntry(selected);
             }
+        });
+        actvRemoteTarget.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
 
             @Override
-            public void onNothingSelected(AdapterView<?> parent) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) { }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (isUpdatingTargetList) return;
+                String raw = s != null ? s.toString().trim() : "";
+                isUpdatingTargetList = true;
+                try {
+                    etRemoteTarget.setText(raw);
+                } finally {
+                    isUpdatingTargetList = false;
+                }
+            }
         });
     }
 
     private void updateRemoteTargetOptions(List<String> newPaths, String selectPath) {
         runOnUiThread(() -> {
-            isUpdatingTargetSpinner = true;
+            isUpdatingTargetList = true;
             try {
                 LinkedHashMap<String, Boolean> unique = new LinkedHashMap<>();
                 unique.put("/", true);
@@ -407,25 +622,20 @@ public class MainActivity extends AppCompatActivity {
                         }
                     }
                 }
-                remoteTargetOptions.clear();
-                remoteTargetOptions.addAll(unique.keySet());
-                remoteTargetAdapter.notifyDataSetChanged();
+                List<String> fullList = new ArrayList<>(unique.keySet());
+                if (actvRemoteTarget.getAdapter() instanceof ArrayAdapter) {
+                    try {
+                        java.lang.reflect.Method m = actvRemoteTarget.getAdapter().getClass().getMethod("setSourceItems", List.class);
+                        m.invoke(actvRemoteTarget.getAdapter(), fullList);
+                    } catch (Exception ignored) { }
+                }
 
                 String desired = (selectPath != null && !selectPath.trim().isEmpty()) ? selectPath.trim() : currentBox;
-                int idx = -1;
-                if (!desired.isEmpty()) {
-                    for (int i = 0; i < remoteTargetOptions.size(); i++) {
-                        if (remoteTargetOptions.get(i).equalsIgnoreCase(desired)) {
-                            idx = i;
-                            break;
-                        }
-                    }
-                }
-                if (idx >= 0) {
-                    spRemoteTarget.setSelection(idx, false);
+                if (!desired.isEmpty() && actvRemoteTarget.getText().toString().trim().isEmpty()) {
+                    actvRemoteTarget.setText(desired, false);
                 }
             } finally {
-                isUpdatingTargetSpinner = false;
+                isUpdatingTargetList = false;
             }
         });
     }

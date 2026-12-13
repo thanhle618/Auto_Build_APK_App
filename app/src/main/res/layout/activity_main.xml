@@ -207,20 +207,49 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Chọn nhanh Repository đã quét (xem đủ chuỗi):"
+                android:text="Gõ lọc hoặc bấm mũi tên/xổ chọn Repository (vừa nhập vừa chọn):"
                 android:textColor="#94A3B8"
                 android:textSize="11sp"
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp" />
 
-            <Spinner
-                android:id="@+id/spRepoList"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
                 android:background="#1E293B"
                 android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:layout_marginBottom="4dp" />
+                android:paddingEnd="2dp"
+                android:layout_marginBottom="4dp">
+
+                <AutoCompleteTextView
+                    android:id="@+id/actvRepoList"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:background="@android:color/transparent"
+                    android:completionThreshold="0"
+                    android:hint="Gõ tên repo hoặc chọn danh sách..."
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
+                    android:textSize="12sp"
+                    android:singleLine="true" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShowRepoDropdown"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:padding="0dp"
+                    android:minWidth="0dp"
+                    android:text="▼"
+                    android:textSize="11sp"
+                    app:cornerRadius="4dp"
+                    app:backgroundTint="#334155"
+                    android:textColor="#E2E8F0" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -268,20 +297,49 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Chọn nhanh đích đến / link đã quét (xem đủ chuỗi):"
+                android:text="Gõ lọc hoặc bấm mũi tên/xổ chọn Đích đến (vừa nhập vừa chọn):"
                 android:textColor="#94A3B8"
                 android:textSize="11sp"
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp" />
 
-            <Spinner
-                android:id="@+id/spRemoteTarget"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
                 android:background="#1E293B"
                 android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:layout_marginBottom="4dp" />
+                android:paddingEnd="2dp"
+                android:layout_marginBottom="4dp">
+
+                <AutoCompleteTextView
+                    android:id="@+id/actvRemoteTarget"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:background="@android:color/transparent"
+                    android:completionThreshold="0"
+                    android:hint="Gõ /path hoặc URL hoặc chọn danh sách..."
+                    android:textColor="#F8FAFC"
+                    android:textColorHint="#64748B"
+                    android:textSize="12sp"
+                    android:singleLine="true" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShowTargetDropdown"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:padding="0dp"
+                    android:minWidth="0dp"
+                    android:text="▼"
+                    android:textSize="11sp"
+                    app:cornerRadius="4dp"
+                    app:backgroundTint="#334155"
+                    android:textColor="#E2E8F0" />
+            </LinearLayout>
 
             <EditText
                 android:id="@+id/etToken"
