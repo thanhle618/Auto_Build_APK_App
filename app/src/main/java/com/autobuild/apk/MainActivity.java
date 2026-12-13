@@ -294,8 +294,9 @@ public class MainActivity extends AppCompatActivity {
         final String tok = etToken.getText().toString().trim();
         final String finalOw = ow.isEmpty() ? etOwner.getText().toString().trim() : ow;
         final String finalBr = (defBr != null && !defBr.isEmpty()) ? defBr : etBranch.getText().toString().trim();
-        if (tok.length() >= 10 && !finalOw.isEmpty() && !rp.isEmpty()) {
-            executor.execute(() -> updateRemoteTargetOptions(scanRepoPaths(tok, finalOw, rp, finalBr), "/"));
+        final String finalRp = rp;
+        if (tok.length() >= 10 && !finalOw.isEmpty() && !finalRp.isEmpty()) {
+            executor.execute(() -> updateRemoteTargetOptions(scanRepoPaths(tok, finalOw, finalRp, finalBr), "/"));
         }
     }
 
