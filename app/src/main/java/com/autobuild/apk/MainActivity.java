@@ -21,6 +21,7 @@ import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
 import android.widget.Filter;
 import android.widget.EditText;
@@ -304,8 +305,8 @@ public class MainActivity extends AppCompatActivity {
             private final List<String> allItems = new ArrayList<>();
             private final Filter repoFilter = new Filter() {
                 @Override
-                protected FilterResults performFiltering(CharSequence constraint) {
-                    FilterResults results = new FilterResults();
+                protected Filter.FilterResults performFiltering(CharSequence constraint) {
+                    Filter.FilterResults results = new Filter.FilterResults();
                     synchronized (allItems) {
                         if (constraint == null || constraint.toString().trim().isEmpty()) {
                             List<String> copy = new ArrayList<>(allItems);
@@ -328,7 +329,7 @@ public class MainActivity extends AppCompatActivity {
 
                 @Override
                 @SuppressWarnings("unchecked")
-                protected void publishResults(CharSequence constraint, FilterResults results) {
+                protected void publishResults(CharSequence constraint, Filter.FilterResults results) {
                     repoOptions.clear();
                     if (results != null && results.values != null) {
                         repoOptions.addAll((List<String>) results.values);
@@ -484,8 +485,8 @@ public class MainActivity extends AppCompatActivity {
             private final List<String> allItems = new ArrayList<>();
             private final Filter targetFilter = new Filter() {
                 @Override
-                protected FilterResults performFiltering(CharSequence constraint) {
-                    FilterResults results = new FilterResults();
+                protected Filter.FilterResults performFiltering(CharSequence constraint) {
+                    Filter.FilterResults results = new Filter.FilterResults();
                     synchronized (allItems) {
                         if (constraint == null || constraint.toString().trim().isEmpty()) {
                             List<String> copy = new ArrayList<>(allItems);
@@ -508,7 +509,7 @@ public class MainActivity extends AppCompatActivity {
 
                 @Override
                 @SuppressWarnings("unchecked")
-                protected void publishResults(CharSequence constraint, FilterResults results) {
+                protected void publishResults(CharSequence constraint, Filter.FilterResults results) {
                     remoteTargetOptions.clear();
                     if (results != null && results.values != null) {
                         remoteTargetOptions.addAll((List<String>) results.values);
