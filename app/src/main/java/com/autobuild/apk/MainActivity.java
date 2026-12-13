@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -213,7 +214,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         loadPrefs();
-        log("Auto Build APK v3.1 (Đồng bộ bản PC) sẵn sàng.");
+        log("Auto Build APK v11.11 sẵn sàng.");
         String initialToken = etToken.getText().toString().trim();
         if (initialToken.length() >= 10) {
             scheduleAutoFetchFromToken(initialToken, true);
@@ -355,6 +356,7 @@ public class MainActivity extends AppCompatActivity {
                 if (view instanceof TextView) {
                     TextView tv = (TextView) view;
                     tv.setTextColor(Color.parseColor("#F8FAFC"));
+                    tv.setBackgroundColor(Color.parseColor("#1E293B"));
                     tv.setTextSize(12f);
                     tv.setSingleLine(true);
                     tv.setEllipsize(null);
@@ -369,15 +371,16 @@ public class MainActivity extends AppCompatActivity {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                 ));
+                hsv.setBackgroundColor(Color.parseColor("#0F172A"));
                 hsv.setHorizontalScrollBarEnabled(true);
 
                 TextView tv = new TextView(MainActivity.this);
                 tv.setLayoutParams(new HorizontalScrollView.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                 ));
                 tv.setPadding(24, 22, 24, 22);
-                tv.setTextColor(Color.parseColor("#E2E8F0"));
+                tv.setTextColor(Color.parseColor("#F8FAFC"));
                 tv.setBackgroundColor(Color.parseColor("#0F172A"));
                 tv.setTextSize(12f);
                 tv.setSingleLine(true);
@@ -388,6 +391,7 @@ public class MainActivity extends AppCompatActivity {
             }
         };
         actvRepoList.setAdapter(repoAdapter);
+        actvRepoList.setDropDownBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
         actvRepoList.setOnItemClickListener((parent, view, position, id) -> {
             if (isUpdatingRepoList) return;
             if (position >= 0 && position < repoOptions.size()) {
@@ -535,6 +539,7 @@ public class MainActivity extends AppCompatActivity {
                 if (view instanceof TextView) {
                     TextView tv = (TextView) view;
                     tv.setTextColor(Color.parseColor("#F8FAFC"));
+                    tv.setBackgroundColor(Color.parseColor("#1E293B"));
                     tv.setTextSize(12f);
                     tv.setSingleLine(true);
                     tv.setEllipsize(null);
@@ -549,15 +554,16 @@ public class MainActivity extends AppCompatActivity {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                 ));
+                hsv.setBackgroundColor(Color.parseColor("#0F172A"));
                 hsv.setHorizontalScrollBarEnabled(true);
 
                 TextView tv = new TextView(MainActivity.this);
                 tv.setLayoutParams(new HorizontalScrollView.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                 ));
                 tv.setPadding(24, 22, 24, 22);
-                tv.setTextColor(Color.parseColor("#E2E8F0"));
+                tv.setTextColor(Color.parseColor("#F8FAFC"));
                 tv.setBackgroundColor(Color.parseColor("#0F172A"));
                 tv.setTextSize(12f);
                 tv.setSingleLine(true);
@@ -568,6 +574,7 @@ public class MainActivity extends AppCompatActivity {
             }
         };
         actvRemoteTarget.setAdapter(remoteTargetAdapter);
+        actvRemoteTarget.setDropDownBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
         actvRemoteTarget.setOnItemClickListener((parent, view, position, id) -> {
             if (isUpdatingTargetList) return;
             if (position >= 0 && position < remoteTargetOptions.size()) {
