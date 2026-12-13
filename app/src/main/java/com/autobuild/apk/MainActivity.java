@@ -18,23 +18,21 @@ import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Base64;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
-import android.widget.Filter;
 import android.widget.EditText;
+import android.widget.Filter;
 import android.widget.HorizontalScrollView;
 import android.widget.ProgressBar;
-import android.view.MotionEvent;
-import android.widget.Spinner;
 import android.widget.TextView;
-import androidx.core.widget.NestedScrollView;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.widget.NestedScrollView;
 import androidx.documentfile.provider.DocumentFile;
 
 import org.json.JSONArray;
@@ -72,8 +70,8 @@ public class MainActivity extends AppCompatActivity {
     private EditText etSourcePath, etOwner, etBranch, etTag, etToken;
     private TextView etLog;
     private NestedScrollView svLog;
-    private AutoCompleteTextView etRemoteTarget;
-    private AutoCompleteTextView etRepo;
+    private AutoCompleteTextView actvRemoteTarget;
+    private AutoCompleteTextView actvRepoList;
     private ProgressBar progressBar;
     private Uri pickedFileUri;
     private Uri pickedTreeUri;
@@ -151,10 +149,10 @@ public class MainActivity extends AppCompatActivity {
 
         etSourcePath = findViewById(R.id.etSourcePath);
         etOwner = findViewById(R.id.etOwner);
-        etRepo = findViewById(R.id.etRepo);
         etBranch = findViewById(R.id.etBranch);
         etTag = findViewById(R.id.etTag);
-        etRemoteTarget = findViewById(R.id.etRemoteTarget);
+        actvRemoteTarget = findViewById(R.id.actvRemoteTarget);
+        actvRepoList = findViewById(R.id.actvRepoList);
         etToken = findViewById(R.id.etToken);
         etLog = findViewById(R.id.etLog);
         svLog = findViewById(R.id.svLog);
@@ -170,7 +168,22 @@ public class MainActivity extends AppCompatActivity {
         });
 
         setupRepoAutoComplete();
+        View btnShowRepoDropdown = findViewById(R.id.btnShowRepoDropdown);
+        if (btnShowRepoDropdown != null) {
+            btnShowRepoDropdown.setOnClickListener(v -> {
+                actvRepoList.requestFocus();
+                actvRepoList.showDropDown();
+            });
+        }
+
         setupRemoteTargetAutoComplete();
+        View btnShowTargetDropdown = findViewById(R.id.btnShowTargetDropdown);
+        if (btnShowTargetDropdown != null) {
+            btnShowTargetDropdown.setOnClickListener(v -> {
+                actvRemoteTarget.requestFocus();
+                actvRemoteTarget.showDropDown();
+            });
+        }
 
         findViewById(R.id.btnPickDir).setOnClickListener(v -> dirPickerLauncher.launch(null));
         findViewById(R.id.btnPickFile).setOnClickListener(v -> filePickerLauncher.launch(new String[]{"*/*"}));
@@ -212,10 +225,41 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private String currentRepoName() {
+        String raw = actvRepoList.getText() != null ? actvRepoList.getText().toString().trim() : "";
+        if (raw.contains("/")) {
+            String[] parts = raw.split("/", 2);
+            return parts[1].trim();
+        }
+        return raw;
+    }
+
+    private void setRepoBoxText(String value, boolean filter) {
+        isUpdatingRepoList = true;
+        try {
+            actvRepoList.setText(value != null ? value : "", filter);
+        } finally {
+            isUpdatingRepoList = false;
+        }
+    }
+
+    private String currentRemoteTarget() {
+        return actvRemoteTarget.getText() != null ? actvRemoteTarget.getText().toString().trim() : "";
+    }
+
+    private void setRemoteTargetText(String value, boolean filter) {
+        isUpdatingTargetList = true;
+        try {
+            actvRemoteTarget.setText(value != null ? value : "", filter);
+        } finally {
+            isUpdatingTargetList = false;
+        }
+    }
+
     private void applySelectedRepoEntry(String selectedFull) {
         if (selectedFull == null || selectedFull.trim().isEmpty()) return;
         String clean = selectedFull.trim();
-        String[] parts = clean.split("/");
+        String[] parts = clean.split("/", 2);
         String ow = "";
         String rp = clean;
         if (parts.length == 2) {
@@ -223,7 +267,6 @@ public class MainActivity extends AppCompatActivity {
             rp = parts[1].trim();
             etOwner.setText(ow);
         }
-        etRepo.setText(rp);
         String defBr = repoDefaultBranches.get(clean);
         if (defBr == null || defBr.isEmpty()) {
             for (String key : repoDefaultBranches.keySet()) {
@@ -338,16 +381,16 @@ public class MainActivity extends AppCompatActivity {
                 return hsv;
             }
         };
-        if (etRepo instanceof AutoCompleteTextView) { ((AutoCompleteTextView) etRepo).setAdapter(repoAdapter); }
-        if (etRepo instanceof AutoCompleteTextView) { ((AutoCompleteTextView) etRepo).setOnItemClickListener((parent, view, position, id) -> {
+        actvRepoList.setAdapter(repoAdapter);
+        actvRepoList.setOnItemClickListener((parent, view, position, id) -> {
             if (isUpdatingRepoList) return;
             if (position >= 0 && position < repoOptions.size()) {
                 String selectedFull = repoOptions.get(position);
-
+                setRepoBoxText(selectedFull, false);
                 applySelectedRepoEntry(selectedFull);
             }
-        }); }
-        etRepo.addTextChangedListener(new TextWatcher() {
+        });
+        actvRepoList.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
 
@@ -358,17 +401,11 @@ public class MainActivity extends AppCompatActivity {
             public void afterTextChanged(Editable s) {
                 if (isUpdatingRepoList) return;
                 String raw = s != null ? s.toString().trim() : "";
-                isUpdatingRepoList = true;
-                try {
-                    if (raw.contains("/")) {
-                        String[] parts = raw.split("/", 2);
-                        if (!parts[0].trim().isEmpty()) etOwner.setText(parts[0].trim());
-                        etRepo.setText(parts[1].trim());
-                    } else {
-                        etRepo.setText(raw);
+                if (raw.contains("/")) {
+                    String[] parts = raw.split("/", 2);
+                    if (!parts[0].trim().isEmpty()) {
+                        etOwner.setText(parts[0].trim());
                     }
-                } finally {
-                    isUpdatingRepoList = false;
                 }
             }
         });
@@ -380,7 +417,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 LinkedHashMap<String, Boolean> unique = new LinkedHashMap<>();
                 String curOwner = etOwner.getText().toString().trim();
-                String curRepo = etRepo.getText().toString().trim();
+                String curRepo = currentRepoName();
                 String targetFull = (!curOwner.isEmpty() && !curRepo.isEmpty()) ? (curOwner + "/" + curRepo) : curRepo;
                 if (!targetFull.isEmpty()) {
                     unique.put(targetFull, true);
@@ -396,16 +433,14 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 List<String> fullList = new ArrayList<>(unique.keySet());
-                ((ArrayAdapter<String>) etRepo.getAdapter()).notifyDataSetChanged();
-                // Update source items via custom method
-                if (etRepo.getAdapter() instanceof ArrayAdapter) {
+                if (actvRepoList.getAdapter() != null) {
                     try {
-                        java.lang.reflect.Method m = etRepo.getAdapter().getClass().getMethod("setSourceItems", List.class);
-                        m.invoke(etRepo.getAdapter(), fullList);
+                        java.lang.reflect.Method m = actvRepoList.getAdapter().getClass().getMethod("setSourceItems", List.class);
+                        m.invoke(actvRepoList.getAdapter(), fullList);
                     } catch (Exception ignored) { }
                 }
-                if (!targetFull.isEmpty() && etRepo.getText().toString().trim().isEmpty()) {
-                    etRepo.setText(targetFull);
+                if (!targetFull.isEmpty() && actvRepoList.getText().toString().trim().isEmpty()) {
+                    actvRepoList.setText(targetFull, false);
                 }
             } finally {
                 isUpdatingRepoList = false;
@@ -416,7 +451,7 @@ public class MainActivity extends AppCompatActivity {
     private void applySelectedTargetEntry(String selected) {
         if (selected == null) return;
         String clean = selected.trim();
-        etRemoteTarget.setText(clean);
+        setRemoteTargetText(clean, false);
         applyTargetToInputs(parseTarget(clean));
     }
 
@@ -513,32 +548,12 @@ public class MainActivity extends AppCompatActivity {
                 return hsv;
             }
         };
-        if (etRemoteTarget instanceof AutoCompleteTextView) { ((AutoCompleteTextView) etRemoteTarget).setAdapter(remoteTargetAdapter); }
-        if (etRemoteTarget instanceof AutoCompleteTextView) { ((AutoCompleteTextView) etRemoteTarget).setOnItemClickListener((parent, view, position, id) -> {
+        actvRemoteTarget.setAdapter(remoteTargetAdapter);
+        actvRemoteTarget.setOnItemClickListener((parent, view, position, id) -> {
             if (isUpdatingTargetList) return;
             if (position >= 0 && position < remoteTargetOptions.size()) {
                 String selected = remoteTargetOptions.get(position);
-
                 applySelectedTargetEntry(selected);
-            }
-        }); }
-        etRemoteTarget.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) { }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (isUpdatingTargetList) return;
-                String raw = s != null ? s.toString().trim() : "";
-                isUpdatingTargetList = true;
-                try {
-                    etRemoteTarget.setText(raw);
-                } finally {
-                    isUpdatingTargetList = false;
-                }
             }
         });
     }
@@ -549,7 +564,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 LinkedHashMap<String, Boolean> unique = new LinkedHashMap<>();
                 unique.put("/", true);
-                String currentBox = etRemoteTarget.getText().toString().trim();
+                String currentBox = currentRemoteTarget();
                 if (!currentBox.isEmpty()) {
                     unique.put(currentBox, true);
                 }
@@ -561,16 +576,16 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 List<String> fullList = new ArrayList<>(unique.keySet());
-                if (etRemoteTarget.getAdapter() instanceof ArrayAdapter) {
+                if (actvRemoteTarget.getAdapter() != null) {
                     try {
-                        java.lang.reflect.Method m = etRemoteTarget.getAdapter().getClass().getMethod("setSourceItems", List.class);
-                        m.invoke(etRemoteTarget.getAdapter(), fullList);
+                        java.lang.reflect.Method m = actvRemoteTarget.getAdapter().getClass().getMethod("setSourceItems", List.class);
+                        m.invoke(actvRemoteTarget.getAdapter(), fullList);
                     } catch (Exception ignored) { }
                 }
 
                 String desired = (selectPath != null && !selectPath.trim().isEmpty()) ? selectPath.trim() : currentBox;
-                if (!desired.isEmpty() && etRemoteTarget.getText().toString().trim().isEmpty()) {
-                    etRemoteTarget.setText(desired);
+                if (!desired.isEmpty() && actvRemoteTarget.getText().toString().trim().isEmpty()) {
+                    actvRemoteTarget.setText(desired, false);
                 }
             } finally {
                 isUpdatingTargetList = false;
@@ -648,7 +663,7 @@ public class MainActivity extends AppCompatActivity {
                 List<JSONObject> allRepos = fetchAllRepos(cleanToken);
                 updateRepoListOptions(allRepos);
                 String ownerVal = etOwner.getText().toString().trim();
-                String repoVal = etRepo.getText().toString().trim();
+                String repoVal = currentRepoName();
                 String branchVal = etBranch.getText().toString().trim();
 
                 if (repoVal.isEmpty() && !allRepos.isEmpty()) {
@@ -662,11 +677,11 @@ public class MainActivity extends AppCompatActivity {
                             branchVal = first.optString("default_branch", "main");
                         }
                         final String fOwner = ownerVal;
-                        final String fRepo = repoVal;
+                        final String fFull = fullName;
                         final String fBranch = branchVal;
                         runOnUiThread(() -> {
                             etOwner.setText(fOwner);
-                            etRepo.setText(fRepo);
+                            setRepoBoxText(fFull, false);
                             etBranch.setText(fBranch);
                         });
                     }
@@ -690,7 +705,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String sanitizeNamePart(String raw) {
         if (raw == null || raw.trim().isEmpty()) return "app";
-        String cleaned = raw.trim().replaceAll("[\\\\/:*?\"<>|\\s]+", "_").replaceAll("^_+|_+$", "");
+        String cleaned = raw.trim().replaceAll("[\\/:*?"<>|\s]+", "_").replaceAll("^_+|_+$", "");
         return cleaned.isEmpty() ? "app" : cleaned;
     }
 
@@ -701,7 +716,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String buildContextLink(Long runId) {
         String owner = etOwner.getText().toString().trim();
-        String repo = etRepo.getText().toString().trim();
+        String repo = currentRepoName();
         if (!owner.isEmpty() && !repo.isEmpty()) {
             if (runId != null && runId > 0) {
                 return "https://github.com/" + owner + "/" + repo + "/actions/runs/" + runId;
@@ -743,20 +758,25 @@ public class MainActivity extends AppCompatActivity {
     private void loadPrefs() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         etSourcePath.setText(prefs.getString("source", ""));
-        etOwner.setText(prefs.getString("owner", ""));
-        etRepo.setText(prefs.getString("repo", ""));
+        String savedOwner = prefs.getString("owner", "");
+        String savedRepo = prefs.getString("repo", "");
+        etOwner.setText(savedOwner);
+        String displayRepo = (!savedOwner.isEmpty() && !savedRepo.isEmpty() && !savedRepo.contains("/"))
+                ? (savedOwner + "/" + savedRepo)
+                : savedRepo;
+        setRepoBoxText(displayRepo, false);
         String br = prefs.getString("branch", "main");
         etBranch.setText(br == null || br.trim().isEmpty() ? "main" : br.trim());
         String tg = prefs.getString("tag", "v1.0.0");
         etTag.setText(tg == null || tg.trim().isEmpty() ? "v1.0.0" : tg.trim());
         String savedTarget = prefs.getString("remote_target", "");
-        etRemoteTarget.setText(savedTarget);
+        setRemoteTargetText(savedTarget, false);
         etToken.setText(prefs.getString("token", ""));
 
         List<String> cached = new ArrayList<>();
         String rawHist = prefs.getString("remote_target_history", "");
         if (rawHist != null && !rawHist.trim().isEmpty()) {
-            for (String line : rawHist.split("\\n")) {
+            for (String line : rawHist.split("\n")) {
                 if (!line.trim().isEmpty()) {
                     cached.add(line.trim());
                 }
@@ -768,7 +788,7 @@ public class MainActivity extends AppCompatActivity {
     private void savePrefs() {
         String br = etBranch.getText().toString().trim();
         String tg = etTag.getText().toString().trim();
-        String curTarget = etRemoteTarget.getText().toString().trim();
+        String curTarget = currentRemoteTarget();
 
         LinkedHashMap<String, Boolean> hist = new LinkedHashMap<>();
         if (!curTarget.isEmpty()) hist.put(curTarget, true);
@@ -781,14 +801,15 @@ public class MainActivity extends AppCompatActivity {
         int cnt = 0;
         for (String key : hist.keySet()) {
             if (cnt++ >= 30) break;
-            if (sb.length() > 0) sb.append('\n');
+            if (sb.length() > 0) sb.append('
+');
             sb.append(key);
         }
 
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putString("source", etSourcePath.getText().toString().trim())
                 .putString("owner", etOwner.getText().toString().trim())
-                .putString("repo", etRepo.getText().toString().trim())
+                .putString("repo", currentRepoName())
                 .putString("branch", br.isEmpty() ? "main" : br)
                 .putString("tag", tg.isEmpty() ? "v1.0.0" : tg)
                 .putString("remote_target", curTarget)
@@ -800,7 +821,8 @@ public class MainActivity extends AppCompatActivity {
     private void log(String msg) {
         String ts = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
         runOnUiThread(() -> {
-            etLog.append("[" + ts + "] " + msg + "\n");
+            etLog.append("[" + ts + "] " + msg + "
+");
             svLog.post(() -> svLog.fullScroll(View.FOCUS_DOWN));
         });
     }
@@ -863,7 +885,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String normalizeRemotePath(String raw) {
         if (raw == null) return "";
-        return raw.trim().replace("\\", "/").replaceAll("^/+|/+$", "");
+        return raw.trim().replace("\", "/").replaceAll("^/+|/+$", "");
     }
 
     private TargetInfo parseTarget(String raw) {
@@ -907,7 +929,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         info.path = normalizeRemotePath(t);
-        info.isDirectory = t.endsWith("/") || t.endsWith("\\");
+        info.isDirectory = t.endsWith("/") || t.endsWith("\");
         return info;
     }
 
@@ -923,7 +945,11 @@ public class MainActivity extends AppCompatActivity {
     private void applyTargetToInputs(TargetInfo info) {
         runOnUiThread(() -> {
             if (!info.owner.isEmpty()) etOwner.setText(info.owner);
-            if (!info.repo.isEmpty()) etRepo.setText(info.repo);
+            if (!info.repo.isEmpty()) {
+                String ow = !info.owner.isEmpty() ? info.owner : etOwner.getText().toString().trim();
+                String display = ow.isEmpty() ? info.repo : (ow + "/" + info.repo);
+                setRepoBoxText(display, false);
+            }
             if (!info.branch.isEmpty()) etBranch.setText(info.branch);
         });
     }
@@ -936,7 +962,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String[] requireOwnerRepo(String token) throws Exception {
         String owner = etOwner.getText().toString().trim();
-        String repo = etRepo.getText().toString().trim();
+        String repo = currentRepoName();
         if (owner.isEmpty() || repo.isEmpty()) {
             throw new Exception("Vui lòng nhập Owner / Username và Tên Repository!");
         }
@@ -1064,7 +1090,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean isIgnoredPath(String relPath) {
-        String norm = "/" + relPath.replace("\\", "/") + "/";
+        String norm = "/" + relPath.replace("\", "/") + "/";
         String[] ignored = {"/.git/", "/build/", "/.gradle/", "/.idea/", "/APK_Output/", "/bin/", "/obj/"};
         for (String ig : ignored) {
             if (norm.contains(ig)) return true;
@@ -1118,7 +1144,7 @@ public class MainActivity extends AppCompatActivity {
                     zis.closeEntry();
                     continue;
                 }
-                String rel = entry.getName().replace("\\", "/").replaceAll("^/+", "");
+                String rel = entry.getName().replace("\", "/").replaceAll("^/+", "");
                 if (!rel.isEmpty() && !isIgnoredPath(rel)) {
                     list.add(new SourceEntry(rel, readAllStreamBytes(zis)));
                 }
@@ -1377,7 +1403,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String actionPushSource(boolean wipeAllTargetScope) throws Exception {
         String token = requireToken();
-        TargetInfo target = parseTarget(etRemoteTarget.getText().toString());
+        TargetInfo target = parseTarget(currentRemoteTarget());
         applyTargetToInputs(target);
         String[] orp = requireOwnerRepo(token);
         String owner = orp[0];
@@ -1390,7 +1416,7 @@ public class MainActivity extends AppCompatActivity {
         boolean[] isDirOrZip = new boolean[1];
         List<SourceEntry> entries = collectSourceEntries(isDirOrZip);
         String sha = pushSourceToGitHub(token, owner, repo, branch, target, wipeAllTargetScope, isDirOrZip, entries);
-        updateRemoteTargetOptions(scanRepoPaths(token, owner, repo, branch), etRemoteTarget.getText().toString().trim());
+        updateRemoteTargetOptions(scanRepoPaths(token, owner, repo, branch), currentRemoteTarget());
         return sha;
     }
 
@@ -1406,16 +1432,17 @@ public class MainActivity extends AppCompatActivity {
         });
         List<JSONObject> repos = fetchAllRepos(token);
         updateRepoListOptions(repos);
-        if (!fLogin.isEmpty() && !etRepo.getText().toString().trim().isEmpty()) {
+        String repoVal = currentRepoName();
+        if (!fLogin.isEmpty() && !repoVal.isEmpty()) {
             String br = etBranch.getText().toString().trim();
-            updateRemoteTargetOptions(scanRepoPaths(token, fLogin, etRepo.getText().toString().trim(), br), null);
+            updateRemoteTargetOptions(scanRepoPaths(token, fLogin, repoVal, br), null);
         }
         savePrefs();
         log("User hợp lệ: " + login + (name.isEmpty() ? "" : " (" + name + ") | Tổng repo: " + repos.size()));
     }
 
     private void promptCreateRepo() {
-        String repoName = etRepo.getText().toString().trim();
+        String repoName = currentRepoName();
         if (repoName.isEmpty()) {
             logError("Vui lòng nhập Tên Repository mới!", null);
             return;
@@ -1431,7 +1458,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void actionCreateRepo(boolean isPrivate) throws Exception {
         String token = requireToken();
-        String repoName = etRepo.getText().toString().trim();
+        String repoName = currentRepoName();
         log("Đang tạo repo '" + repoName + "' (" + (isPrivate ? "Private" : "Public") + ")...");
         JSONObject payload = new JSONObject();
         payload.put("name", repoName);
@@ -1442,13 +1469,15 @@ public class MainActivity extends AppCompatActivity {
         JSONObject ownerObj = res.optJSONObject("owner");
         final String login = ownerObj != null ? ownerObj.optString("login", etOwner.getText().toString().trim()) : etOwner.getText().toString().trim();
         final String defBranch = res.optString("default_branch", "main");
+        final String fullName = res.optString("full_name", login.isEmpty() ? repoName : (login + "/" + repoName));
         runOnUiThread(() -> {
             etOwner.setText(login);
+            setRepoBoxText(fullName, false);
             etBranch.setText(defBranch);
         });
         try { updateRepoListOptions(fetchAllRepos(token)); } catch (Exception ignored) {}
         savePrefs();
-        log("Tạo thành công: " + res.optString("full_name", repoName) + " -> " + res.optString("html_url", ""));
+        log("Tạo thành công: " + fullName + " -> " + res.optString("html_url", ""));
     }
 
     private void actionRepoInfo() throws Exception {
@@ -1465,7 +1494,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void actionOpenWeb() {
         String owner = etOwner.getText().toString().trim();
-        String repo = etRepo.getText().toString().trim();
+        String repo = currentRepoName();
         if (owner.isEmpty() || repo.isEmpty()) return;
         startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/" + owner + "/" + repo)));
     }
@@ -1627,7 +1656,7 @@ public class MainActivity extends AppCompatActivity {
                         try {
                             String rawLog = new String(downloadBytes("https://api.github.com/repos/" + owner + "/" + repo + "/actions/jobs/" + jobId + "/logs", token), StandardCharsets.UTF_8);
                             if (!rawLog.trim().isEmpty()) {
-                                String[] lines = rawLog.split("\\r?\\n");
+                                String[] lines = rawLog.split("\r?\n");
                                 int matched = 0;
                                 for (String line : lines) {
                                     String low = line.toLowerCase(Locale.ROOT);
@@ -1931,7 +1960,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void actionFullFlow() throws Exception {
         String token = requireToken();
-        TargetInfo parsed = parseTarget(etRemoteTarget.getText().toString());
+        TargetInfo parsed = parseTarget(currentRemoteTarget());
         applyTargetToInputs(parsed);
         String[] orp = requireOwnerRepo(token);
         String owner = orp[0];
