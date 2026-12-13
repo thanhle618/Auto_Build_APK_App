@@ -72,8 +72,8 @@ public class MainActivity extends AppCompatActivity {
     private EditText etSourcePath, etOwner, etRepo, etBranch, etTag, etRemoteTarget, etToken;
     private TextView etLog;
     private NestedScrollView svLog;
-    private AutoCompleteTextView actvRemoteTarget;
-    private AutoCompleteTextView actvRepoList;
+    private AutoCompleteTextView etRemoteTarget;
+    private AutoCompleteTextView etRepo;
     private ProgressBar progressBar;
     private Uri pickedFileUri;
     private Uri pickedTreeUri;
@@ -155,8 +155,6 @@ public class MainActivity extends AppCompatActivity {
         etBranch = findViewById(R.id.etBranch);
         etTag = findViewById(R.id.etTag);
         etRemoteTarget = findViewById(R.id.etRemoteTarget);
-        actvRemoteTarget = findViewById(R.id.actvRemoteTarget);
-        actvRepoList = findViewById(R.id.actvRepoList);
         etToken = findViewById(R.id.etToken);
         etLog = findViewById(R.id.etLog);
         svLog = findViewById(R.id.svLog);
@@ -172,59 +170,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         setupRepoAutoComplete();
-        findViewById(R.id.btnShowRepoDropdown).setOnClickListener(v -> {
-            actvRepoList.requestFocus();
-            actvRepoList.showDropDown();
-        });
-        etRepo.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) { }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (isUpdatingRepoList) return;
-                String typedRepo = s != null ? s.toString().trim() : "";
-                String ownerVal = etOwner.getText().toString().trim();
-                String displayVal = typedRepo.isEmpty() ? "" : (ownerVal.isEmpty() ? typedRepo : ownerVal + "/" + typedRepo);
-                isUpdatingRepoList = true;
-                try {
-                    if (!actvRepoList.getText().toString().equals(displayVal)) {
-                        actvRepoList.setText(displayVal, false);
-                    }
-                } finally {
-                    isUpdatingRepoList = false;
-                }
-            }
-        });
         setupRemoteTargetAutoComplete();
-        findViewById(R.id.btnShowTargetDropdown).setOnClickListener(v -> {
-            actvRemoteTarget.requestFocus();
-            actvRemoteTarget.showDropDown();
-        });
-        etRemoteTarget.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) { }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (isUpdatingTargetList) return;
-                String typed = s != null ? s.toString().trim() : "";
-                isUpdatingTargetList = true;
-                try {
-                    if (!actvRemoteTarget.getText().toString().equals(typed)) {
-                        actvRemoteTarget.setText(typed, false);
-                    }
-                } finally {
-                    isUpdatingTargetList = false;
-                }
-            }
-        });
 
         findViewById(R.id.btnPickDir).setOnClickListener(v -> dirPickerLauncher.launch(null));
         findViewById(R.id.btnPickFile).setOnClickListener(v -> filePickerLauncher.launch(new String[]{"*/*"}));
@@ -392,21 +338,16 @@ public class MainActivity extends AppCompatActivity {
                 return hsv;
             }
         };
-        actvRepoList.setAdapter(repoAdapter);
-        actvRepoList.setOnItemClickListener((parent, view, position, id) -> {
+        if (etRepo instanceof AutoCompleteTextView) { ((AutoCompleteTextView) etRepo).setAdapter(repoAdapter); }
+        if (etRepo instanceof AutoCompleteTextView) { ((AutoCompleteTextView) etRepo).setOnItemClickListener((parent, view, position, id) -> {
             if (isUpdatingRepoList) return;
             if (position >= 0 && position < repoOptions.size()) {
                 String selectedFull = repoOptions.get(position);
-                isUpdatingRepoList = true;
-                try {
-                    actvRepoList.setText(selectedFull, false);
-                } finally {
-                    isUpdatingRepoList = false;
-                }
+
                 applySelectedRepoEntry(selectedFull);
             }
-        });
-        actvRepoList.addTextChangedListener(new TextWatcher() {
+        }); }
+        etRepo.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
 
@@ -455,16 +396,16 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 List<String> fullList = new ArrayList<>(unique.keySet());
-                ((ArrayAdapter<String>) actvRepoList.getAdapter()).notifyDataSetChanged();
+                ((ArrayAdapter<String>) etRepo.getAdapter()).notifyDataSetChanged();
                 // Update source items via custom method
-                if (actvRepoList.getAdapter() instanceof ArrayAdapter) {
+                if (etRepo.getAdapter() instanceof ArrayAdapter) {
                     try {
-                        java.lang.reflect.Method m = actvRepoList.getAdapter().getClass().getMethod("setSourceItems", List.class);
-                        m.invoke(actvRepoList.getAdapter(), fullList);
+                        java.lang.reflect.Method m = etRepo.getAdapter().getClass().getMethod("setSourceItems", List.class);
+                        m.invoke(etRepo.getAdapter(), fullList);
                     } catch (Exception ignored) { }
                 }
-                if (!targetFull.isEmpty() && actvRepoList.getText().toString().trim().isEmpty()) {
-                    actvRepoList.setText(targetFull, false);
+                if (!targetFull.isEmpty() && etRepo.getText().toString().trim().isEmpty()) {
+                    etRepo.setText(targetFull);
                 }
             } finally {
                 isUpdatingRepoList = false;
@@ -572,21 +513,16 @@ public class MainActivity extends AppCompatActivity {
                 return hsv;
             }
         };
-        actvRemoteTarget.setAdapter(remoteTargetAdapter);
-        actvRemoteTarget.setOnItemClickListener((parent, view, position, id) -> {
+        if (etRemoteTarget instanceof AutoCompleteTextView) { ((AutoCompleteTextView) etRemoteTarget).setAdapter(remoteTargetAdapter); }
+        if (etRemoteTarget instanceof AutoCompleteTextView) { ((AutoCompleteTextView) etRemoteTarget).setOnItemClickListener((parent, view, position, id) -> {
             if (isUpdatingTargetList) return;
             if (position >= 0 && position < remoteTargetOptions.size()) {
                 String selected = remoteTargetOptions.get(position);
-                isUpdatingTargetList = true;
-                try {
-                    actvRemoteTarget.setText(selected, false);
-                } finally {
-                    isUpdatingTargetList = false;
-                }
+
                 applySelectedTargetEntry(selected);
             }
-        });
-        actvRemoteTarget.addTextChangedListener(new TextWatcher() {
+        }); }
+        etRemoteTarget.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
 
@@ -625,16 +561,16 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 List<String> fullList = new ArrayList<>(unique.keySet());
-                if (actvRemoteTarget.getAdapter() instanceof ArrayAdapter) {
+                if (etRemoteTarget.getAdapter() instanceof ArrayAdapter) {
                     try {
-                        java.lang.reflect.Method m = actvRemoteTarget.getAdapter().getClass().getMethod("setSourceItems", List.class);
-                        m.invoke(actvRemoteTarget.getAdapter(), fullList);
+                        java.lang.reflect.Method m = etRemoteTarget.getAdapter().getClass().getMethod("setSourceItems", List.class);
+                        m.invoke(etRemoteTarget.getAdapter(), fullList);
                     } catch (Exception ignored) { }
                 }
 
                 String desired = (selectPath != null && !selectPath.trim().isEmpty()) ? selectPath.trim() : currentBox;
-                if (!desired.isEmpty() && actvRemoteTarget.getText().toString().trim().isEmpty()) {
-                    actvRemoteTarget.setText(desired, false);
+                if (!desired.isEmpty() && etRemoteTarget.getText().toString().trim().isEmpty()) {
+                    etRemoteTarget.setText(desired);
                 }
             } finally {
                 isUpdatingTargetList = false;
