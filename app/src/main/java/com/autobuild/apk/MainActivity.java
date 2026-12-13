@@ -102,7 +102,7 @@ public class MainActivity extends AppCompatActivity {
     private PowerManager.WakeLock buildWakeLock;
     private volatile int activeBgTasks = 0;
 
-    private final ActivityResultLauncher<String> manageStorageLauncher =
+    private final ActivityResultLauncher<Intent> manageStorageLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     if (Environment.isExternalStorageManager()) {
