@@ -69,7 +69,7 @@ import java.util.zip.ZipInputStream;
 public class MainActivity extends AppCompatActivity {
 
     private static final String PREFS_NAME = "auto_build_apk_prefs";
-    private EditText etSourcePath, etOwner, etRepo, etBranch, etTag, etRemoteTarget, etToken;
+    private EditText etSourcePath, etOwner, etBranch, etTag, etToken;
     private TextView etLog;
     private NestedScrollView svLog;
     private AutoCompleteTextView etRemoteTarget;
