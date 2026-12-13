@@ -179,7 +179,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnCreateRepo).setOnClickListener(v -> promptCreateRepo());
         findViewById(R.id.btnRepoInfo).setOnClickListener(v -> runAsync(this::actionRepoInfo));
         findViewById(R.id.btnOpenWeb).setOnClickListener(v -> actionOpenWeb());
-        findViewById(R.id.btnDeleteRepo).setOnClickListener(v -> confirmDeleteRepo());
+        findViewById(R.id.btnDownloadRepo).setOnClickListener(v -> runAsync(this::actionDownloadRepoZip));
         findViewById(R.id.btnOverwriteTarget).setOnClickListener(v -> runAsync(() -> actionPushSource(true)));
         findViewById(R.id.btnRunWorkflow).setOnClickListener(v -> runAsync(this::actionRunWorkflow));
         findViewById(R.id.btnStatus).setOnClickListener(v -> runAsync(this::actionStatus));
@@ -213,13 +213,18 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupRepoSpinner() {
         repoOptions.clear();
-        repoOptions.add("-- Chọn Repo --");
         repoAdapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, repoOptions) {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
-                TextView tv = new TextView(MainActivity.this);
-                tv.setText("");
-                return tv;
+                View view = super.getView(position, convertView, parent);
+                if (view instanceof TextView) {
+                    TextView tv = (TextView) view;
+                    tv.setTextColor(Color.parseColor("#F8FAFC"));
+                    tv.setTextSize(12f);
+                    tv.setSingleLine(true);
+                    tv.setEllipsize(null);
+                }
+                return view;
             }
 
             @Override
@@ -252,7 +257,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (isUpdatingRepoSpinner) return;
-                if (position > 0 && position < repoOptions.size()) {
+                if (position >= 0 && position < repoOptions.size()) {
                     String selectedFull = repoOptions.get(position);
                     String[] parts = selectedFull.split("/");
                     if (parts.length == 2) {
@@ -287,7 +292,12 @@ public class MainActivity extends AppCompatActivity {
             isUpdatingRepoSpinner = true;
             try {
                 LinkedHashMap<String, Boolean> unique = new LinkedHashMap<>();
-                unique.put("-- Chọn Repo --", true);
+                String curOwner = etOwner.getText().toString().trim();
+                String curRepo = etRepo.getText().toString().trim();
+                String targetFull = (!curOwner.isEmpty() && !curRepo.isEmpty()) ? (curOwner + "/" + curRepo) : curRepo;
+                if (!targetFull.isEmpty()) {
+                    unique.put(targetFull, true);
+                }
                 if (repos != null) {
                     for (JSONObject r : repos) {
                         String fullName = r.optString("full_name", "").trim();
@@ -302,20 +312,19 @@ public class MainActivity extends AppCompatActivity {
                 repoOptions.addAll(unique.keySet());
                 repoAdapter.notifyDataSetChanged();
 
-                String curOwner = etOwner.getText().toString().trim();
-                String curRepo = etRepo.getText().toString().trim();
-                String targetFull = (!curOwner.isEmpty() && !curRepo.isEmpty()) ? (curOwner + "/" + curRepo) : curRepo;
-                int idx = 0;
+                int idx = -1;
                 if (!targetFull.isEmpty()) {
-                    for (int i = 1; i < repoOptions.size(); i++) {
+                    for (int i = 0; i < repoOptions.size(); i++) {
                         String item = repoOptions.get(i);
-                        if (item.equalsIgnoreCase(targetFull) || item.endsWith("/" + curRepo)) {
+                        if (item.equalsIgnoreCase(targetFull) || (!curRepo.isEmpty() && item.endsWith("/" + curRepo))) {
                             idx = i;
                             break;
                         }
                     }
                 }
-                spRepoList.setSelection(idx, false);
+                if (idx >= 0) {
+                    spRepoList.setSelection(idx, false);
+                }
             } finally {
                 isUpdatingRepoSpinner = false;
             }
@@ -1313,29 +1322,25 @@ public class MainActivity extends AppCompatActivity {
         startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/" + owner + "/" + repo)));
     }
 
-    private void confirmDeleteRepo() {
-        String owner = etOwner.getText().toString().trim();
-        String repo = etRepo.getText().toString().trim();
-        if (owner.isEmpty() || repo.isEmpty()) {
-            logError("Vui lòng nhập Owner / Username và Tên Repository!", null);
-            return;
-        }
-        String full = owner + "/" + repo;
-        new AlertDialog.Builder(this)
-                .setTitle("Xác nhận xóa Repo")
-                .setMessage("Bạn có chắc muốn XÓA VĨNH VIỄN repository '" + full + "' không?")
-                .setPositiveButton("Xóa", (d, w) -> runAsync(this::actionDeleteRepo))
-                .setNegativeButton("Hủy", null)
-                .show();
-    }
-
-    private void actionDeleteRepo() throws Exception {
+    private void actionDownloadRepoZip() throws Exception {
         String token = requireToken();
         String[] orp = requireOwnerRepo(token);
-        String full = orp[0] + "/" + orp[1];
-        apiRequest("DELETE", "https://api.github.com/repos/" + full, token, null);
-        try { updateRepoListOptions(fetchAllRepos(token)); } catch (Exception ignored) {}
-        log("Đã xóa repository '" + full + "'.");
+        String owner = orp[0];
+        String repo = orp[1];
+        String targetBranch = resolveTargetBranch(token, owner, repo, etBranch.getText().toString().trim());
+
+        String zipUrl = "https://api.github.com/repos/" + owner + "/" + repo + "/zipball/" + URLEncoder.encode(targetBranch, "UTF-8");
+        log("Đang tải toàn bộ mã nguồn repo '" + owner + "/" + repo + "' (nhánh '" + targetBranch + "')...");
+        byte[] zipBytes = downloadBytes(zipUrl, token);
+
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
+        String fileName = sanitizeNamePart(repo) + "_" + sanitizeNamePart(targetBranch) + "_" + stamp + ".zip";
+        List<String> savedPaths = new ArrayList<>();
+        saveFileToDownloads("Repo_Backup", fileName, zipBytes, savedPaths);
+
+        for (String p : savedPaths) {
+            log("Đã tải repo thành công (" + (zipBytes.length / 1024) + " KB) -> " + p);
+        }
     }
 
     private void listRepoContentsRecursive(String token, String owner, String repo, String branch) {
