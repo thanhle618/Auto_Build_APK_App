@@ -1,9 +1,20 @@
 package com.autobuild.apk;
 
+import android.Manifest;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -35,6 +46,9 @@ import androidx.core.widget.NestedScrollView;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.documentfile.provider.DocumentFile;
 
@@ -80,8 +94,24 @@ public class MainActivity extends AppCompatActivity {
     private Uri pickedTreeUri;
     private String pickedFileName = "";
     private boolean treatPickedFileAsZip = false;
+    private static final String CHANNEL_ID = "auto_build_apk_bg_channel";
+    private static final int NOTIF_ID = 1111;
+    private static final int REQ_STORAGE_PERMS = 1001;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private PowerManager.WakeLock buildWakeLock;
+    private volatile int activeBgTasks = 0;
+
+    private final ActivityResultLauncher<String> manageStorageLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    if (Environment.isExternalStorageManager()) {
+                        log("Đã cấp quyền truy cập toàn bộ bộ nhớ (MANAGE_EXTERNAL_STORAGE).");
+                    } else {
+                        log("Lưu ý: Chưa bật 'Cho phép quản lý mọi tệp', app vẫn dùng bộ nhớ riêng/Downloads dự phòng.");
+                    }
+                }
+            });
 
     private final List<String> remoteTargetOptions = new ArrayList<>();
     private ArrayAdapter<String> remoteTargetAdapter;
@@ -213,8 +243,10 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        createBackgroundNotificationChannel();
+        ensureStoragePermissions();
         loadPrefs();
-        log("Auto Build APK v11.11 sẵn sàng.");
+        log("Auto Build APK v11.11 sẵn sàng (hỗ trợ chạy nền & lưu bộ nhớ an toàn).");
         String initialToken = etToken.getText().toString().trim();
         if (initialToken.length() >= 10) {
             scheduleAutoFetchFromToken(initialToken, true);
@@ -894,8 +926,96 @@ public class MainActivity extends AppCompatActivity {
         void run() throws Exception;
     }
 
+    private void createBackgroundNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                NotificationChannel ch = new NotificationChannel(
+                        CHANNEL_ID,
+                        "Auto Build APK Background",
+                        NotificationManager.IMPORTANCE_LOW
+                );
+                ch.setDescription("Duy trì tiến trình đồng bộ GitHub và tải APK khi chạy nền");
+                nm.createNotificationChannel(ch);
+            }
+        }
+    }
+
+    private void ensureStoragePermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                try {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    manageStorageLauncher.launch(intent);
+                } catch (Exception ignored) {
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                        manageStorageLauncher.launch(intent);
+                    } catch (Exception ignored2) {
+                    }
+                }
+            }
+        } else {
+            List<String> needed = new ArrayList<>();
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
+            if (!needed.isEmpty()) {
+                ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_STORAGE_PERMS);
+            }
+        }
+    }
+
+    private void acquireWakeLockAndService(String statusText) {
+        try {
+            if (buildWakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    buildWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AutoBuildAPK:BackgroundWork");
+                    buildWakeLock.setReferenceCounted(false);
+                }
+            }
+            if (buildWakeLock != null && !buildWakeLock.isHeld()) {
+                buildWakeLock.acquire(30 * 60 * 1000L);
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            Intent svc = new Intent(this, BackgroundKeepAliveService.class);
+            svc.putExtra("status_text", statusText);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void releaseWakeLockAndService() {
+        try {
+            if (buildWakeLock != null && buildWakeLock.isHeld()) {
+                buildWakeLock.release();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            stopService(new Intent(this, BackgroundKeepAliveService.class));
+        } catch (Exception ignored) {
+        }
+    }
+
     private void runAsync(ThrowingAction action) {
         savePrefs();
+        ensureStoragePermissions();
+        activeBgTasks++;
+        acquireWakeLockAndService("Đang xử lý tác vụ GitHub / APK...");
         setBusy(true);
         executor.execute(() -> {
             try {
@@ -903,6 +1023,10 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception ex) {
                 logError(ex.getMessage(), null);
             } finally {
+                activeBgTasks = Math.max(0, activeBgTasks - 1);
+                if (activeBgTasks == 0) {
+                    releaseWakeLockAndService();
+                }
                 setBusy(false);
             }
         });
@@ -1852,10 +1976,14 @@ public class MainActivity extends AppCompatActivity {
         if (data == null || data.length == 0) {
             throw new Exception("Không có dữ liệu file để lưu: " + fileName);
         }
-        Exception mediaStoreError = null;
+        String cleanSub = normalizeRemotePath(subFolder);
+        if (cleanSub.isEmpty()) cleanSub = "APK_Output";
+
+        StringBuilder errors = new StringBuilder();
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + subFolder;
+                String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + cleanSub;
                 String mime = fileName.toLowerCase(Locale.ROOT).endsWith(".apk")
                         ? "application/vnd.android.package-archive"
                         : "application/octet-stream";
@@ -1879,27 +2007,100 @@ public class MainActivity extends AppCompatActivity {
                 values.clear();
                 values.put(MediaStore.Downloads.IS_PENDING, 0);
                 getContentResolver().update(uri, values, null, null);
-                savedPaths.add("Download/" + subFolder + "/" + fileName);
+                savedPaths.add("Download/" + cleanSub + "/" + fileName);
                 return;
             } catch (Exception ex) {
-                mediaStoreError = ex;
+                errors.append("MediaStore: ").append(ex.getMessage());
             }
         }
 
-        File baseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-        File outDir = new File(baseDir, subFolder);
-        if (!outDir.exists() && !outDir.mkdirs()) {
-            String reason = mediaStoreError != null ? " | MediaStore: " + mediaStoreError.getMessage() : "";
-            throw new Exception("Không tạo được thư mục lưu file: " + outDir.getAbsolutePath() + reason);
+        File[] candidateDirs = new File[]{
+                new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), cleanSub),
+                new File("/storage/emulated/0/Download/" + cleanSub),
+                new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), cleanSub),
+                new File(getFilesDir(), cleanSub)
+        };
+
+        for (File outDir : candidateDirs) {
+            if (outDir == null) continue;
+            try {
+                if (!outDir.exists() && !outDir.mkdirs() && !outDir.isDirectory()) {
+                    throw new Exception("mkdirs() trả về false");
+                }
+                File targetFile = new File(outDir, fileName);
+                try (FileOutputStream fos = new FileOutputStream(targetFile)) {
+                    fos.write(data);
+                    fos.flush();
+                }
+                savedPaths.add(targetFile.getAbsolutePath());
+                return;
+            } catch (Exception ioEx) {
+                if (errors.length() > 0) errors.append(" | ");
+                errors.append(outDir.getAbsolutePath()).append(": ").append(ioEx.getMessage());
+            }
         }
-        File targetFile = new File(outDir, fileName);
-        try (FileOutputStream fos = new FileOutputStream(targetFile)) {
-            fos.write(data);
-            fos.flush();
-            savedPaths.add(targetFile.getAbsolutePath());
-        } catch (Exception ioEx) {
-            String reason = mediaStoreError != null ? " | MediaStore: " + mediaStoreError.getMessage() : "";
-            throw new Exception("Lưu file thất bại tại " + targetFile.getAbsolutePath() + ": " + ioEx.getMessage() + reason);
+
+        throw new Exception("Lưu file thất bại (" + fileName + "): " + errors.toString());
+    }
+
+    public static class BackgroundKeepAliveService extends Service {
+        @Override
+        public void onCreate() {
+            super.onCreate();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    NotificationChannel ch = new NotificationChannel(
+                            CHANNEL_ID,
+                            "Auto Build APK Background",
+                            NotificationManager.IMPORTANCE_LOW
+                    );
+                    ch.setDescription("Duy trì tiến trình đồng bộ GitHub và tải APK khi chạy nền");
+                    nm.createNotificationChannel(ch);
+                }
+            }
+        }
+
+        @Override
+        public int onStartCommand(Intent intent, int flags, int startId) {
+            String text = (intent != null && intent.getStringExtra("status_text") != null)
+                    ? intent.getStringExtra("status_text")
+                    : "Đang chạy nền tác vụ build / tải APK...";
+
+            Intent openIntent = new Intent(this, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int piFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                    : PendingIntent.FLAG_UPDATE_CURRENT;
+            PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, openIntent, piFlags);
+
+            Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setContentTitle("Auto Build APK")
+                    .setContentText(text)
+                    .setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentIntent(pendingIntent)
+                    .setOngoing(true)
+                    .build();
+
+            try {
+                startForeground(NOTIF_ID, notification);
+            } catch (Exception ignored) {
+            }
+            return START_STICKY;
+        }
+
+        @Override
+        public void onDestroy() {
+            try {
+                stopForeground(true);
+            } catch (Exception ignored) {
+            }
+            super.onDestroy();
+        }
+
+        @Override
+        public IBinder onBind(Intent intent) {
+            return null;
         }
     }
 
@@ -2058,6 +2259,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        releaseWakeLockAndService();
         super.onDestroy();
         executor.shutdownNow();
     }
