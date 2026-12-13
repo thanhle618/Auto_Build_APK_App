@@ -179,6 +179,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
+                android:gravity="center_vertical"
                 android:paddingBottom="4dp">
 
                 <EditText
@@ -201,6 +202,13 @@
                     android:textColorHint="#64748B"
                     android:textSize="13sp"
                     android:layout_marginStart="6dp" />
+
+                <Spinner
+                    android:id="@+id/spRepoList"
+                    android:layout_width="36dp"
+                    android:layout_height="38dp"
+                    android:background="#1E293B"
+                    android:layout_marginStart="4dp" />
             </LinearLayout>
 
             <LinearLayout
@@ -587,20 +595,24 @@
             android:layout_marginBottom="6dp" />
 
         <!-- Terminal Console Output -->
-        <EditText
-            android:id="@+id/etLog"
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/svLog"
             android:layout_width="match_parent"
             android:layout_height="240dp"
-            android:gravity="top|start"
-            android:inputType="textMultiLine"
-            android:focusable="false"
-            android:cursorVisible="false"
-            android:scrollbars="vertical"
-            android:fontFamily="monospace"
             android:background="#05080C"
-            android:textColor="#00FF88"
-            android:textSize="11sp"
-            android:padding="8dp" />
+            android:padding="8dp"
+            android:fadeScrollbars="false"
+            android:scrollbars="vertical">
+
+            <TextView
+                android:id="@+id/etLog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:textColor="#00FF88"
+                android:textSize="11sp"
+                android:textIsSelectable="true" />
+        </androidx.core.widget.NestedScrollView>
 
     </LinearLayout>
 </ScrollView>

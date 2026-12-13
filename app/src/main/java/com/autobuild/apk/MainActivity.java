@@ -25,8 +25,10 @@ import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ProgressBar;
+import android.view.MotionEvent;
 import android.widget.Spinner;
 import android.widget.TextView;
+import androidx.core.widget.NestedScrollView;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -65,8 +67,10 @@ import java.util.zip.ZipInputStream;
 public class MainActivity extends AppCompatActivity {
 
     private static final String PREFS_NAME = "auto_build_apk_prefs";
-    private EditText etSourcePath, etOwner, etRepo, etBranch, etTag, etRemoteTarget, etToken, etLog;
-    private Spinner spRemoteTarget;
+    private EditText etSourcePath, etOwner, etRepo, etBranch, etTag, etRemoteTarget, etToken;
+    private TextView etLog;
+    private NestedScrollView svLog;
+    private Spinner spRemoteTarget, spRepoList;
     private ProgressBar progressBar;
     private Uri pickedFileUri;
     private Uri pickedTreeUri;
@@ -78,6 +82,10 @@ public class MainActivity extends AppCompatActivity {
     private final List<String> remoteTargetOptions = new ArrayList<>();
     private ArrayAdapter<String> remoteTargetAdapter;
     private boolean isUpdatingTargetSpinner = false;
+    private final List<String> repoOptions = new ArrayList<>();
+    private final LinkedHashMap<String, String> repoDefaultBranches = new LinkedHashMap<>();
+    private ArrayAdapter<String> repoAdapter;
+    private boolean isUpdatingRepoSpinner = false;
     private boolean isAutoFetching = false;
     private String lastAutoFetchedToken = "";
     private Runnable autoFetchRunnable;
@@ -145,10 +153,22 @@ public class MainActivity extends AppCompatActivity {
         etTag = findViewById(R.id.etTag);
         etRemoteTarget = findViewById(R.id.etRemoteTarget);
         spRemoteTarget = findViewById(R.id.spRemoteTarget);
+        spRepoList = findViewById(R.id.spRepoList);
         etToken = findViewById(R.id.etToken);
         etLog = findViewById(R.id.etLog);
+        svLog = findViewById(R.id.svLog);
         progressBar = findViewById(R.id.progressBar);
 
+        svLog.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+            } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                v.getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return false;
+        });
+
+        setupRepoSpinner();
         setupRemoteTargetSpinner();
 
         findViewById(R.id.btnPickDir).setOnClickListener(v -> dirPickerLauncher.launch(null));
@@ -189,6 +209,117 @@ public class MainActivity extends AppCompatActivity {
         if (initialToken.length() >= 10) {
             scheduleAutoFetchFromToken(initialToken, true);
         }
+    }
+
+    private void setupRepoSpinner() {
+        repoOptions.clear();
+        repoOptions.add("-- Chọn Repo --");
+        repoAdapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, repoOptions) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = new TextView(MainActivity.this);
+                tv.setText("");
+                return tv;
+            }
+
+            @Override
+            public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                HorizontalScrollView hsv = new HorizontalScrollView(MainActivity.this);
+                hsv.setLayoutParams(new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                ));
+                hsv.setHorizontalScrollBarEnabled(true);
+
+                TextView tv = new TextView(MainActivity.this);
+                tv.setLayoutParams(new HorizontalScrollView.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                ));
+                tv.setPadding(24, 22, 24, 22);
+                tv.setTextColor(Color.parseColor("#E2E8F0"));
+                tv.setBackgroundColor(Color.parseColor("#0F172A"));
+                tv.setTextSize(12f);
+                tv.setSingleLine(true);
+                tv.setEllipsize(null);
+                tv.setText(getItem(position));
+                hsv.addView(tv);
+                return hsv;
+            }
+        };
+        spRepoList.setAdapter(repoAdapter);
+        spRepoList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (isUpdatingRepoSpinner) return;
+                if (position > 0 && position < repoOptions.size()) {
+                    String selectedFull = repoOptions.get(position);
+                    String[] parts = selectedFull.split("/");
+                    if (parts.length == 2) {
+                        etOwner.setText(parts[0]);
+                        etRepo.setText(parts[1]);
+                        String defBr = repoDefaultBranches.get(selectedFull);
+                        if (defBr != null && !defBr.isEmpty()) {
+                            etBranch.setText(defBr);
+                        }
+                        savePrefs();
+                        final String tok = etToken.getText().toString().trim();
+                        final String ow = parts[0];
+                        final String rp = parts[1];
+                        final String br = (defBr != null && !defBr.isEmpty()) ? defBr : etBranch.getText().toString().trim();
+                        if (tok.length() >= 10) {
+                            executor.execute(() -> updateRemoteTargetOptions(scanRepoPaths(tok, ow, rp, br), "/"));
+                        }
+                    } else {
+                        etRepo.setText(selectedFull);
+                        savePrefs();
+                    }
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) { }
+        });
+    }
+
+    private void updateRepoListOptions(List<JSONObject> repos) {
+        runOnUiThread(() -> {
+            isUpdatingRepoSpinner = true;
+            try {
+                LinkedHashMap<String, Boolean> unique = new LinkedHashMap<>();
+                unique.put("-- Chọn Repo --", true);
+                if (repos != null) {
+                    for (JSONObject r : repos) {
+                        String fullName = r.optString("full_name", "").trim();
+                        String defBr = r.optString("default_branch", "main").trim();
+                        if (!fullName.isEmpty()) {
+                            unique.put(fullName, true);
+                            repoDefaultBranches.put(fullName, defBr.isEmpty() ? "main" : defBr);
+                        }
+                    }
+                }
+                repoOptions.clear();
+                repoOptions.addAll(unique.keySet());
+                repoAdapter.notifyDataSetChanged();
+
+                String curOwner = etOwner.getText().toString().trim();
+                String curRepo = etRepo.getText().toString().trim();
+                String targetFull = (!curOwner.isEmpty() && !curRepo.isEmpty()) ? (curOwner + "/" + curRepo) : curRepo;
+                int idx = 0;
+                if (!targetFull.isEmpty()) {
+                    for (int i = 1; i < repoOptions.size(); i++) {
+                        String item = repoOptions.get(i);
+                        if (item.equalsIgnoreCase(targetFull) || item.endsWith("/" + curRepo)) {
+                            idx = i;
+                            break;
+                        }
+                    }
+                }
+                spRepoList.setSelection(idx, false);
+            } finally {
+                isUpdatingRepoSpinner = false;
+            }
+        });
     }
 
     private void setupRemoteTargetSpinner() {
@@ -358,6 +489,7 @@ public class MainActivity extends AppCompatActivity {
                 });
 
                 List<JSONObject> allRepos = fetchAllRepos(cleanToken);
+                updateRepoListOptions(allRepos);
                 String ownerVal = etOwner.getText().toString().trim();
                 String repoVal = etRepo.getText().toString().trim();
                 String branchVal = etBranch.getText().toString().trim();
@@ -512,7 +644,7 @@ public class MainActivity extends AppCompatActivity {
         String ts = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
         runOnUiThread(() -> {
             etLog.append("[" + ts + "] " + msg + "\n");
-            etLog.setSelection(etLog.getText().length());
+            svLog.post(() -> svLog.fullScroll(View.FOCUS_DOWN));
         });
     }
 
@@ -1116,6 +1248,7 @@ public class MainActivity extends AppCompatActivity {
             if (!fLogin.isEmpty()) etOwner.setText(fLogin);
         });
         List<JSONObject> repos = fetchAllRepos(token);
+        updateRepoListOptions(repos);
         if (!fLogin.isEmpty() && !etRepo.getText().toString().trim().isEmpty()) {
             String br = etBranch.getText().toString().trim();
             updateRemoteTargetOptions(scanRepoPaths(token, fLogin, etRepo.getText().toString().trim(), br), null);
@@ -1156,6 +1289,7 @@ public class MainActivity extends AppCompatActivity {
             etOwner.setText(login);
             etBranch.setText(defBranch);
         });
+        try { updateRepoListOptions(fetchAllRepos(token)); } catch (Exception ignored) {}
         savePrefs();
         log("Tạo thành công: " + res.optString("full_name", repoName) + " -> " + res.optString("html_url", ""));
     }
@@ -1200,6 +1334,7 @@ public class MainActivity extends AppCompatActivity {
         String[] orp = requireOwnerRepo(token);
         String full = orp[0] + "/" + orp[1];
         apiRequest("DELETE", "https://api.github.com/repos/" + full, token, null);
+        try { updateRepoListOptions(fetchAllRepos(token)); } catch (Exception ignored) {}
         log("Đã xóa repository '" + full + "'.");
     }
 
@@ -1241,6 +1376,7 @@ public class MainActivity extends AppCompatActivity {
     private void actionListAllRepos() throws Exception {
         String token = requireToken();
         List<JSONObject> all = fetchAllRepos(token);
+        updateRepoListOptions(all);
         log("=== DANH SÁCH TẤT CẢ REPOSITORY (" + all.size() + ") ===");
         int idx = 1;
         for (JSONObject r : all) {
