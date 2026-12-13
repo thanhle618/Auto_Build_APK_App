@@ -12,6 +12,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -178,78 +179,88 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
+        try {
+            setContentView(R.layout.activity_main);
 
-        etSourcePath = findViewById(R.id.etSourcePath);
-        etOwner = findViewById(R.id.etOwner);
-        etBranch = findViewById(R.id.etBranch);
-        etTag = findViewById(R.id.etTag);
-        actvRemoteTarget = findViewById(R.id.actvRemoteTarget);
-        actvRepoList = findViewById(R.id.actvRepoList);
-        etToken = findViewById(R.id.etToken);
-        etLog = findViewById(R.id.etLog);
-        svLog = findViewById(R.id.svLog);
-        progressBar = findViewById(R.id.progressBar);
+            etSourcePath = findViewById(R.id.etSourcePath);
+            etOwner = findViewById(R.id.etOwner);
+            etBranch = findViewById(R.id.etBranch);
+            etTag = findViewById(R.id.etTag);
+            actvRemoteTarget = findViewById(R.id.actvRemoteTarget);
+            actvRepoList = findViewById(R.id.actvRepoList);
+            etToken = findViewById(R.id.etToken);
+            etLog = findViewById(R.id.etLog);
+            svLog = findViewById(R.id.svLog);
+            progressBar = findViewById(R.id.progressBar);
 
-        svLog.setOnTouchListener((v, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
-                v.getParent().requestDisallowInterceptTouchEvent(true);
-            } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
-                v.getParent().requestDisallowInterceptTouchEvent(false);
+            svLog.setOnTouchListener((v, event) -> {
+                if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                }
+                return false;
+            });
+
+            setupRepoAutoComplete();
+            findViewById(R.id.btnShowRepoDropdown).setOnClickListener(v -> {
+                try {
+                    actvRepoList.requestFocus();
+                    actvRepoList.showDropDown();
+                } catch (Throwable ignored) { }
+            });
+            setupRemoteTargetAutoComplete();
+            findViewById(R.id.btnShowTargetDropdown).setOnClickListener(v -> {
+                try {
+                    actvRemoteTarget.requestFocus();
+                    actvRemoteTarget.showDropDown();
+                } catch (Throwable ignored) { }
+            });
+
+            findViewById(R.id.btnPickDir).setOnClickListener(v -> dirPickerLauncher.launch(null));
+            findViewById(R.id.btnPickFile).setOnClickListener(v -> filePickerLauncher.launch(new String[]{"*/*"}));
+            findViewById(R.id.btnPickZip).setOnClickListener(v -> zipPickerLauncher.launch(new String[]{"application/zip", "*/*"}));
+
+            findViewById(R.id.btnCheckUser).setOnClickListener(v -> runAsync(this::actionCheckUser));
+            findViewById(R.id.btnCreateRepo).setOnClickListener(v -> promptCreateRepo());
+            findViewById(R.id.btnRepoInfo).setOnClickListener(v -> runAsync(this::actionRepoInfo));
+            findViewById(R.id.btnOpenWeb).setOnClickListener(v -> actionOpenWeb());
+            findViewById(R.id.btnDownloadRepo).setOnClickListener(v -> runAsync(this::actionDownloadRepoZip));
+            findViewById(R.id.btnOverwriteTarget).setOnClickListener(v -> runAsync(() -> actionPushSource(true)));
+            findViewById(R.id.btnRunWorkflow).setOnClickListener(v -> runAsync(this::actionRunWorkflow));
+            findViewById(R.id.btnStatus).setOnClickListener(v -> runAsync(this::actionStatus));
+            findViewById(R.id.btnDownloadArt).setOnClickListener(v -> runAsync(this::actionDownloadLatestArtifact));
+            findViewById(R.id.btnCreateRelease).setOnClickListener(v -> runAsync(this::actionCreateRelease));
+            findViewById(R.id.btnBuildFromRepo).setOnClickListener(v -> runAsync(this::actionBuildFromRepo));
+            findViewById(R.id.btnAllRepos).setOnClickListener(v -> runAsync(this::actionListAllRepos));
+            findViewById(R.id.btnFullFlow).setOnClickListener(v -> runAsync(this::actionFullFlow));
+            findViewById(R.id.btnClearLog).setOnClickListener(v -> runOnUiThread(() -> etLog.setText("")));
+
+            etToken.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) { }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    scheduleAutoFetchFromToken(s != null ? s.toString().trim() : "", false);
+                }
+            });
+
+            createBackgroundNotificationChannel();
+            loadPrefs();
+            log("Auto Build APK v11.12 sẵn sàng (hỗ trợ chạy nền & lưu bộ nhớ an toàn).");
+            String initialToken = etToken.getText().toString().trim();
+            if (initialToken.length() >= 10) {
+                scheduleAutoFetchFromToken(initialToken, true);
             }
-            return false;
-        });
-
-        setupRepoAutoComplete();
-        findViewById(R.id.btnShowRepoDropdown).setOnClickListener(v -> {
-            actvRepoList.requestFocus();
-            actvRepoList.showDropDown();
-        });
-        setupRemoteTargetAutoComplete();
-        findViewById(R.id.btnShowTargetDropdown).setOnClickListener(v -> {
-            actvRemoteTarget.requestFocus();
-            actvRemoteTarget.showDropDown();
-        });
-
-        findViewById(R.id.btnPickDir).setOnClickListener(v -> dirPickerLauncher.launch(null));
-        findViewById(R.id.btnPickFile).setOnClickListener(v -> filePickerLauncher.launch(new String[]{"*/*"}));
-        findViewById(R.id.btnPickZip).setOnClickListener(v -> zipPickerLauncher.launch(new String[]{"application/zip", "*/*"}));
-
-        findViewById(R.id.btnCheckUser).setOnClickListener(v -> runAsync(this::actionCheckUser));
-        findViewById(R.id.btnCreateRepo).setOnClickListener(v -> promptCreateRepo());
-        findViewById(R.id.btnRepoInfo).setOnClickListener(v -> runAsync(this::actionRepoInfo));
-        findViewById(R.id.btnOpenWeb).setOnClickListener(v -> actionOpenWeb());
-        findViewById(R.id.btnDownloadRepo).setOnClickListener(v -> runAsync(this::actionDownloadRepoZip));
-        findViewById(R.id.btnOverwriteTarget).setOnClickListener(v -> runAsync(() -> actionPushSource(true)));
-        findViewById(R.id.btnRunWorkflow).setOnClickListener(v -> runAsync(this::actionRunWorkflow));
-        findViewById(R.id.btnStatus).setOnClickListener(v -> runAsync(this::actionStatus));
-        findViewById(R.id.btnDownloadArt).setOnClickListener(v -> runAsync(this::actionDownloadLatestArtifact));
-        findViewById(R.id.btnCreateRelease).setOnClickListener(v -> runAsync(this::actionCreateRelease));
-        findViewById(R.id.btnBuildFromRepo).setOnClickListener(v -> runAsync(this::actionBuildFromRepo));
-        findViewById(R.id.btnAllRepos).setOnClickListener(v -> runAsync(this::actionListAllRepos));
-        findViewById(R.id.btnFullFlow).setOnClickListener(v -> runAsync(this::actionFullFlow));
-        findViewById(R.id.btnClearLog).setOnClickListener(v -> runOnUiThread(() -> etLog.setText("")));
-
-        etToken.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) { }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                scheduleAutoFetchFromToken(s != null ? s.toString().trim() : "", false);
+        } catch (Throwable t) {
+            if (etLog != null) {
+                etLog.append("[STARTUP ERROR] " + android.util.Log.getStackTraceString(t) + "
+");
             }
-        });
-
-        createBackgroundNotificationChannel();
-        ensureStoragePermissions();
-        loadPrefs();
-        log("Auto Build APK v11.11 sẵn sàng (hỗ trợ chạy nền & lưu bộ nhớ an toàn).");
-        String initialToken = etToken.getText().toString().trim();
-        if (initialToken.length() >= 10) {
-            scheduleAutoFetchFromToken(initialToken, true);
         }
     }
 
@@ -328,14 +339,31 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void setupRepoAutoComplete() {
-        repoOptions.clear();
-        repoAdapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, repoOptions) {
-            private final List<String> allItems = new ArrayList<>();
-            private final Filter repoFilter = new Filter() {
+    private class SafeDropdownAdapter extends ArrayAdapter<String> {
+        private final List<String> allItems = new ArrayList<>();
+        private final List<String> visibleItems;
+
+        SafeDropdownAdapter(Context ctx, List<String> backingList) {
+            super(ctx, android.R.layout.simple_dropdown_item_1line, backingList);
+            this.visibleItems = backingList;
+        }
+
+        void replaceItems(List<String> items) {
+            synchronized (allItems) {
+                allItems.clear();
+                if (items != null) allItems.addAll(items);
+            }
+            visibleItems.clear();
+            if (items != null) visibleItems.addAll(items);
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public Filter getFilter() {
+            return new Filter() {
                 @Override
-                protected Filter.FilterResults performFiltering(CharSequence constraint) {
-                    Filter.FilterResults results = new Filter.FilterResults();
+                protected FilterResults performFiltering(CharSequence constraint) {
+                    FilterResults results = new FilterResults();
                     synchronized (allItems) {
                         if (constraint == null || constraint.toString().trim().isEmpty()) {
                             List<String> copy = new ArrayList<>(allItems);
@@ -358,70 +386,46 @@ public class MainActivity extends AppCompatActivity {
 
                 @Override
                 @SuppressWarnings("unchecked")
-                protected void publishResults(CharSequence constraint, Filter.FilterResults results) {
-                    repoOptions.clear();
+                protected void publishResults(CharSequence constraint, FilterResults results) {
+                    visibleItems.clear();
                     if (results != null && results.values != null) {
-                        repoOptions.addAll((List<String>) results.values);
+                        visibleItems.addAll((List<String>) results.values);
                     }
                     notifyDataSetChanged();
                 }
             };
+        }
 
-            public void setSourceItems(List<String> items) {
-                synchronized (allItems) {
-                    allItems.clear();
-                    if (items != null) allItems.addAll(items);
-                }
-                repoOptions.clear();
-                if (items != null) repoOptions.addAll(items);
-                notifyDataSetChanged();
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View view = super.getView(position, convertView, parent);
+            if (view instanceof TextView) {
+                TextView tv = (TextView) view;
+                tv.setTextColor(Color.parseColor("#F8FAFC"));
+                tv.setBackgroundColor(Color.parseColor("#1E293B"));
+                tv.setTextSize(12f);
+                tv.setSingleLine(true);
             }
+            return view;
+        }
 
-            @Override
-            public Filter getFilter() {
-                return repoFilter;
-            }
-
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                View view = super.getView(position, convertView, parent);
-                if (view instanceof TextView) {
-                    TextView tv = (TextView) view;
-                    tv.setTextColor(Color.parseColor("#F8FAFC"));
-                    tv.setBackgroundColor(Color.parseColor("#1E293B"));
-                    tv.setTextSize(12f);
-                    tv.setSingleLine(true);
-                    tv.setEllipsize(null);
-                }
-                return view;
-            }
-
-            @Override
-            public View getDropDownView(int position, View convertView, ViewGroup parent) {
-                HorizontalScrollView hsv = new HorizontalScrollView(MainActivity.this);
-                hsv.setLayoutParams(new ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                ));
-                hsv.setBackgroundColor(Color.parseColor("#0F172A"));
-                hsv.setHorizontalScrollBarEnabled(true);
-
-                TextView tv = new TextView(MainActivity.this);
-                tv.setLayoutParams(new HorizontalScrollView.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                ));
-                tv.setPadding(24, 22, 24, 22);
+        @Override
+        public View getDropDownView(int position, View convertView, ViewGroup parent) {
+            View view = super.getDropDownView(position, convertView, parent);
+            if (view instanceof TextView) {
+                TextView tv = (TextView) view;
+                tv.setPadding(24, 20, 24, 20);
                 tv.setTextColor(Color.parseColor("#F8FAFC"));
                 tv.setBackgroundColor(Color.parseColor("#0F172A"));
                 tv.setTextSize(12f);
-                tv.setSingleLine(true);
-                tv.setEllipsize(null);
-                tv.setText(getItem(position));
-                hsv.addView(tv);
-                return hsv;
             }
-        };
+            return view;
+        }
+    }
+
+    private void setupRepoAutoComplete() {
+        repoOptions.clear();
+        repoAdapter = new SafeDropdownAdapter(this, repoOptions);
         actvRepoList.setAdapter(repoAdapter);
         actvRepoList.setDropDownBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
         actvRepoList.setOnItemClickListener((parent, view, position, id) -> {
@@ -448,17 +452,11 @@ public class MainActivity extends AppCompatActivity {
             public void afterTextChanged(Editable s) {
                 if (isUpdatingRepoList) return;
                 String raw = s != null ? s.toString().trim() : "";
-                isUpdatingRepoList = true;
-                try {
-                    if (raw.contains("/")) {
-                        String[] parts = raw.split("/", 2);
-                        if (!parts[0].trim().isEmpty()) etOwner.setText(parts[0].trim());
-                        setRepoInput(parts[1].trim());
-                    } else {
-                        setRepoInput(raw);
+                if (raw.contains("/")) {
+                    String[] parts = raw.split("/", 2);
+                    if (!parts[0].trim().isEmpty() && !etOwner.getText().toString().trim().equals(parts[0].trim())) {
+                        etOwner.setText(parts[0].trim());
                     }
-                } finally {
-                    isUpdatingRepoList = false;
                 }
             }
         });
@@ -486,13 +484,8 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 List<String> fullList = new ArrayList<>(unique.keySet());
-                ((ArrayAdapter<String>) actvRepoList.getAdapter()).notifyDataSetChanged();
-                // Update source items via custom method
-                if (actvRepoList.getAdapter() instanceof ArrayAdapter) {
-                    try {
-                        java.lang.reflect.Method m = actvRepoList.getAdapter().getClass().getMethod("setSourceItems", List.class);
-                        m.invoke(actvRepoList.getAdapter(), fullList);
-                    } catch (Exception ignored) { }
+                if (repoAdapter instanceof SafeDropdownAdapter) {
+                    ((SafeDropdownAdapter) repoAdapter).replaceItems(fullList);
                 }
                 if (!targetFull.isEmpty() && actvRepoList.getText().toString().trim().isEmpty()) {
                     actvRepoList.setText(targetFull, false);
@@ -513,98 +506,7 @@ public class MainActivity extends AppCompatActivity {
     private void setupRemoteTargetAutoComplete() {
         remoteTargetOptions.clear();
         remoteTargetOptions.add("/");
-        remoteTargetAdapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, remoteTargetOptions) {
-            private final List<String> allItems = new ArrayList<>();
-            private final Filter targetFilter = new Filter() {
-                @Override
-                protected Filter.FilterResults performFiltering(CharSequence constraint) {
-                    Filter.FilterResults results = new Filter.FilterResults();
-                    synchronized (allItems) {
-                        if (constraint == null || constraint.toString().trim().isEmpty()) {
-                            List<String> copy = new ArrayList<>(allItems);
-                            results.values = copy;
-                            results.count = copy.size();
-                        } else {
-                            String q = constraint.toString().trim().toLowerCase(Locale.ROOT);
-                            List<String> filtered = new ArrayList<>();
-                            for (String item : allItems) {
-                                if (item.toLowerCase(Locale.ROOT).contains(q)) {
-                                    filtered.add(item);
-                                }
-                            }
-                            results.values = filtered;
-                            results.count = filtered.size();
-                        }
-                    }
-                    return results;
-                }
-
-                @Override
-                @SuppressWarnings("unchecked")
-                protected void publishResults(CharSequence constraint, Filter.FilterResults results) {
-                    remoteTargetOptions.clear();
-                    if (results != null && results.values != null) {
-                        remoteTargetOptions.addAll((List<String>) results.values);
-                    }
-                    notifyDataSetChanged();
-                }
-            };
-
-            public void setSourceItems(List<String> items) {
-                synchronized (allItems) {
-                    allItems.clear();
-                    if (items != null) allItems.addAll(items);
-                }
-                remoteTargetOptions.clear();
-                if (items != null) remoteTargetOptions.addAll(items);
-                notifyDataSetChanged();
-            }
-
-            @Override
-            public Filter getFilter() {
-                return targetFilter;
-            }
-
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                View view = super.getView(position, convertView, parent);
-                if (view instanceof TextView) {
-                    TextView tv = (TextView) view;
-                    tv.setTextColor(Color.parseColor("#F8FAFC"));
-                    tv.setBackgroundColor(Color.parseColor("#1E293B"));
-                    tv.setTextSize(12f);
-                    tv.setSingleLine(true);
-                    tv.setEllipsize(null);
-                }
-                return view;
-            }
-
-            @Override
-            public View getDropDownView(int position, View convertView, ViewGroup parent) {
-                HorizontalScrollView hsv = new HorizontalScrollView(MainActivity.this);
-                hsv.setLayoutParams(new ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                ));
-                hsv.setBackgroundColor(Color.parseColor("#0F172A"));
-                hsv.setHorizontalScrollBarEnabled(true);
-
-                TextView tv = new TextView(MainActivity.this);
-                tv.setLayoutParams(new HorizontalScrollView.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                ));
-                tv.setPadding(24, 22, 24, 22);
-                tv.setTextColor(Color.parseColor("#F8FAFC"));
-                tv.setBackgroundColor(Color.parseColor("#0F172A"));
-                tv.setTextSize(12f);
-                tv.setSingleLine(true);
-                tv.setEllipsize(null);
-                tv.setText(getItem(position));
-                hsv.addView(tv);
-                return hsv;
-            }
-        };
+        remoteTargetAdapter = new SafeDropdownAdapter(this, remoteTargetOptions);
         actvRemoteTarget.setAdapter(remoteTargetAdapter);
         actvRemoteTarget.setDropDownBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
         actvRemoteTarget.setOnItemClickListener((parent, view, position, id) -> {
@@ -618,25 +520,6 @@ public class MainActivity extends AppCompatActivity {
                     isUpdatingTargetList = false;
                 }
                 applySelectedTargetEntry(selected);
-            }
-        });
-        actvRemoteTarget.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) { }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (isUpdatingTargetList) return;
-                String raw = s != null ? s.toString().trim() : "";
-                isUpdatingTargetList = true;
-                try {
-                    setRemoteTargetInput(raw);
-                } finally {
-                    isUpdatingTargetList = false;
-                }
             }
         });
     }
@@ -659,11 +542,8 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 List<String> fullList = new ArrayList<>(unique.keySet());
-                if (actvRemoteTarget.getAdapter() instanceof ArrayAdapter) {
-                    try {
-                        java.lang.reflect.Method m = actvRemoteTarget.getAdapter().getClass().getMethod("setSourceItems", List.class);
-                        m.invoke(actvRemoteTarget.getAdapter(), fullList);
-                    } catch (Exception ignored) { }
+                if (remoteTargetAdapter instanceof SafeDropdownAdapter) {
+                    ((SafeDropdownAdapter) remoteTargetAdapter).replaceItems(fullList);
                 }
 
                 String desired = (selectPath != null && !selectPath.trim().isEmpty()) ? selectPath.trim() : currentBox;
@@ -947,11 +827,15 @@ public class MainActivity extends AppCompatActivity {
                 try {
                     Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
                     intent.setData(Uri.parse("package:" + getPackageName()));
-                    manageStorageLauncher.launch(intent);
+                    if (intent.resolveActivity(getPackageManager()) != null) {
+                        manageStorageLauncher.launch(intent);
+                    }
                 } catch (Exception ignored) {
                     try {
                         Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                        manageStorageLauncher.launch(intent);
+                        if (intent.resolveActivity(getPackageManager()) != null) {
+                            manageStorageLauncher.launch(intent);
+                        }
                     } catch (Exception ignored2) {
                     }
                 }
@@ -2083,8 +1967,12 @@ public class MainActivity extends AppCompatActivity {
                     .build();
 
             try {
-                startForeground(NOTIF_ID, notification);
-            } catch (Exception ignored) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                } else {
+                    startForeground(NOTIF_ID, notification);
+                }
+            } catch (Throwable ignored) {
             }
             return START_STICKY;
         }
