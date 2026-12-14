@@ -193,6 +193,14 @@ public class MainActivity extends AppCompatActivity {
             svLog = findViewById(R.id.svLog);
             progressBar = findViewById(R.id.progressBar);
 
+            // Chỉ hiển thị owner từ API, không cho nhập tay
+            if (etOwner != null) {
+                etOwner.setFocusable(false);
+                etOwner.setFocusableInTouchMode(false);
+                etOwner.setCursorVisible(false);
+                etOwner.setKeyListener(null);
+            }
+
             svLog.setOnTouchListener((v, event) -> {
                 if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
                     v.getParent().requestDisallowInterceptTouchEvent(true);
@@ -251,7 +259,7 @@ public class MainActivity extends AppCompatActivity {
 
             createBackgroundNotificationChannel();
             loadPrefs();
-            log("Auto Build APK v11.12 sẵn sàng (hỗ trợ chạy nền & lưu bộ nhớ an toàn).");
+            log("Auto Build APK v11.13 sẵn sàng (hỗ trợ chạy nền & lưu bộ nhớ an toàn).");
             String initialToken = etToken.getText().toString().trim();
             if (initialToken.length() >= 10) {
                 scheduleAutoFetchFromToken(initialToken, true);
@@ -275,12 +283,14 @@ public class MainActivity extends AppCompatActivity {
     private void setRepoInput(String repoName) {
         if (actvRepoList == null) return;
         String rp = repoName == null ? "" : repoName.trim();
-        String ow = etOwner != null ? etOwner.getText().toString().trim() : "";
-        String displayVal = rp.isEmpty() ? "" : (rp.contains("/") || ow.isEmpty() ? rp : ow + "/" + rp);
+        if (rp.contains("/")) {
+            String[] parts = rp.split("/", 2);
+            rp = parts[1].trim();
+        }
         isUpdatingRepoList = true;
         try {
-            if (!actvRepoList.getText().toString().equals(displayVal)) {
-                actvRepoList.setText(displayVal, false);
+            if (!actvRepoList.getText().toString().equals(rp)) {
+                actvRepoList.setText(rp, false);
             }
         } finally {
             isUpdatingRepoList = false;
@@ -304,22 +314,28 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void applySelectedRepoEntry(String selectedFull) {
-        if (selectedFull == null || selectedFull.trim().isEmpty()) return;
-        String clean = selectedFull.trim();
-        String[] parts = clean.split("/");
-        String ow = "";
+    private void applySelectedRepoEntry(String selectedEntry) {
+        if (selectedEntry == null || selectedEntry.trim().isEmpty()) return;
+        String clean = selectedEntry.trim();
+        String ow = etOwner.getText().toString().trim();
         String rp = clean;
-        if (parts.length == 2) {
+        if (clean.contains("/")) {
+            String[] parts = clean.split("/", 2);
             ow = parts[0].trim();
             rp = parts[1].trim();
-            etOwner.setText(ow);
+            if (!ow.isEmpty()) {
+                etOwner.setText(ow);
+            }
         }
         setRepoInput(rp);
-        String defBr = repoDefaultBranches.get(clean);
+        String fullKey = (!ow.isEmpty() ? (ow + "/" + rp) : rp);
+        String defBr = repoDefaultBranches.get(fullKey);
+        if (defBr == null || defBr.isEmpty()) {
+            defBr = repoDefaultBranches.get(rp);
+        }
         if (defBr == null || defBr.isEmpty()) {
             for (String key : repoDefaultBranches.keySet()) {
-                if (key.endsWith("/" + rp)) {
+                if (key.equals(rp) || key.endsWith("/" + rp)) {
                     defBr = repoDefaultBranches.get(key);
                     break;
                 }
@@ -430,14 +446,8 @@ public class MainActivity extends AppCompatActivity {
         actvRepoList.setOnItemClickListener((parent, view, position, id) -> {
             if (isUpdatingRepoList) return;
             if (position >= 0 && position < repoOptions.size()) {
-                String selectedFull = repoOptions.get(position);
-                isUpdatingRepoList = true;
-                try {
-                    actvRepoList.setText(selectedFull, false);
-                } finally {
-                    isUpdatingRepoList = false;
-                }
-                applySelectedRepoEntry(selectedFull);
+                String selectedRepo = repoOptions.get(position);
+                applySelectedRepoEntry(selectedRepo);
             }
         });
         actvRepoList.addTextChangedListener(new TextWatcher() {
@@ -453,9 +463,10 @@ public class MainActivity extends AppCompatActivity {
                 String raw = s != null ? s.toString().trim() : "";
                 if (raw.contains("/")) {
                     String[] parts = raw.split("/", 2);
-                    if (!parts[0].trim().isEmpty() && !etOwner.getText().toString().trim().equals(parts[0].trim())) {
+                    if (!parts[0].trim().isEmpty() && etOwner.getText().toString().trim().isEmpty()) {
                         etOwner.setText(parts[0].trim());
                     }
+                    setRepoInput(parts[1].trim());
                 }
             }
         });
@@ -466,28 +477,34 @@ public class MainActivity extends AppCompatActivity {
             isUpdatingRepoList = true;
             try {
                 LinkedHashMap<String, Boolean> unique = new LinkedHashMap<>();
-                String curOwner = etOwner.getText().toString().trim();
                 String curRepo = getRepoInput();
-                String targetFull = (!curOwner.isEmpty() && !curRepo.isEmpty()) ? (curOwner + "/" + curRepo) : curRepo;
-                if (!targetFull.isEmpty()) {
-                    unique.put(targetFull, true);
+                if (!curRepo.isEmpty()) {
+                    unique.put(curRepo, true);
                 }
                 if (repos != null) {
                     for (JSONObject r : repos) {
                         String fullName = r.optString("full_name", "").trim();
+                        String repoName = r.optString("name", "").trim();
+                        if (repoName.isEmpty() && fullName.contains("/")) {
+                            repoName = fullName.split("/", 2)[1].trim();
+                        }
                         String defBr = r.optString("default_branch", "main").trim();
+                        String branchVal = defBr.isEmpty() ? "main" : defBr;
+                        if (!repoName.isEmpty()) {
+                            unique.put(repoName, true);
+                            repoDefaultBranches.put(repoName, branchVal);
+                        }
                         if (!fullName.isEmpty()) {
-                            unique.put(fullName, true);
-                            repoDefaultBranches.put(fullName, defBr.isEmpty() ? "main" : defBr);
+                            repoDefaultBranches.put(fullName, branchVal);
                         }
                     }
                 }
-                List<String> fullList = new ArrayList<>(unique.keySet());
+                List<String> repoNameList = new ArrayList<>(unique.keySet());
                 if (repoAdapter instanceof SafeDropdownAdapter) {
-                    ((SafeDropdownAdapter) repoAdapter).replaceItems(fullList);
+                    ((SafeDropdownAdapter) repoAdapter).replaceItems(repoNameList);
                 }
-                if (!targetFull.isEmpty() && actvRepoList.getText().toString().trim().isEmpty()) {
-                    actvRepoList.setText(targetFull, false);
+                if (!curRepo.isEmpty() && actvRepoList.getText().toString().trim().isEmpty()) {
+                    actvRepoList.setText(curRepo, false);
                 }
             } finally {
                 isUpdatingRepoList = false;
@@ -616,15 +633,11 @@ public class MainActivity extends AppCompatActivity {
                 if (login.isEmpty()) return;
 
                 lastAutoFetchedToken = cleanToken;
-                runOnUiThread(() -> {
-                    if (etOwner.getText().toString().trim().isEmpty()) {
-                        etOwner.setText(login);
-                    }
-                });
+                runOnUiThread(() -> etOwner.setText(login));
 
                 List<JSONObject> allRepos = fetchAllRepos(cleanToken);
                 updateRepoListOptions(allRepos);
-                String ownerVal = etOwner.getText().toString().trim();
+                String ownerVal = login;
                 String repoVal = getRepoInput();
                 String branchVal = etBranch.getText().toString().trim();
 
@@ -667,7 +680,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String sanitizeNamePart(String raw) {
         if (raw == null || raw.trim().isEmpty()) return "app";
-        String cleaned = raw.trim().replaceAll("[\\\\/:*?\"<>|\\s]+", "_").replaceAll("^_+|_+$", "");
+        String cleaned = raw.trim().replaceAll("[\\/:*?\"<>|\\s]+", "_").replaceAll("^_+|_+$", "");
         return cleaned.isEmpty() ? "app" : cleaned;
     }
 
@@ -821,37 +834,37 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void ensureStoragePermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!Environment.isExternalStorageManager()) {
-                try {
+        try {
+            if (isFinishing() || isDestroyed()) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (!Environment.isExternalStorageManager()) {
                     Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
                     intent.setData(Uri.parse("package:" + getPackageName()));
                     if (intent.resolveActivity(getPackageManager()) != null) {
                         manageStorageLauncher.launch(intent);
+                        return;
                     }
-                } catch (Exception ignored) {
-                    try {
-                        Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                        if (intent.resolveActivity(getPackageManager()) != null) {
-                            manageStorageLauncher.launch(intent);
-                        }
-                    } catch (Exception ignored2) {
+                    Intent fallbackIntent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                    if (fallbackIntent.resolveActivity(getPackageManager()) != null) {
+                        manageStorageLauncher.launch(fallbackIntent);
                     }
                 }
+            } else {
+                List<String> needed = new ArrayList<>();
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+                }
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+                }
+                if (!needed.isEmpty()) {
+                    ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_STORAGE_PERMS);
+                }
             }
-        } else {
-            List<String> needed = new ArrayList<>();
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-            }
-            if (!needed.isEmpty()) {
-                ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_STORAGE_PERMS);
-            }
+        } catch (Throwable ignored) {
+            // Bỏ qua nếu hệ thống chặn mở trang cài đặt quyền để tránh crash app
         }
     }
 
@@ -877,7 +890,7 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 startService(svc);
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
     }
 
@@ -896,7 +909,6 @@ public class MainActivity extends AppCompatActivity {
 
     private void runAsync(ThrowingAction action) {
         savePrefs();
-        ensureStoragePermissions();
         activeBgTasks++;
         acquireWakeLockAndService("Đang xử lý tác vụ GitHub / APK...");
         setBusy(true);
@@ -1009,9 +1021,17 @@ public class MainActivity extends AppCompatActivity {
 
     private String[] requireOwnerRepo(String token) throws Exception {
         String owner = etOwner.getText().toString().trim();
+        if (owner.isEmpty()) {
+            JSONObject user = new JSONObject(apiRequest("GET", "https://api.github.com/user", token, null));
+            owner = user.optString("login", "").trim();
+            if (!owner.isEmpty()) {
+                final String fetchedOwner = owner;
+                runOnUiThread(() -> etOwner.setText(fetchedOwner));
+            }
+        }
         String repo = getRepoInput();
         if (owner.isEmpty() || repo.isEmpty()) {
-            throw new Exception("Vui lòng nhập Owner / Username và Tên Repository!");
+            throw new Exception("Vui lòng kiểm tra Token (để lấy Owner) và nhập Tên Repository!");
         }
         return new String[]{owner, repo};
     }
