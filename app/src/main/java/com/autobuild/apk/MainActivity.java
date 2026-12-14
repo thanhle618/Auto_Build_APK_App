@@ -201,6 +201,16 @@ public class MainActivity extends AppCompatActivity {
                 etOwner.setKeyListener(null);
             }
 
+            // Gọn hint chỉ để "Tên repo" và "Đích đến"
+            if (actvRepoList != null) {
+                actvRepoList.setHint("Tên repo");
+                updateLabelBeforeView(actvRepoList, "Tên repo");
+            }
+            if (actvRemoteTarget != null) {
+                actvRemoteTarget.setHint("Đích đến");
+                updateLabelBeforeView(actvRemoteTarget, "Đích đến");
+            }
+
             svLog.setOnTouchListener((v, event) -> {
                 if (event.getAction() == MotionEvent.ACTION_DOWN || event.getAction() == MotionEvent.ACTION_MOVE) {
                     v.getParent().requestDisallowInterceptTouchEvent(true);
@@ -259,7 +269,7 @@ public class MainActivity extends AppCompatActivity {
 
             createBackgroundNotificationChannel();
             loadPrefs();
-            log("Auto Build APK v11.13 sẵn sàng (hỗ trợ chạy nền & lưu bộ nhớ an toàn).");
+            log("Auto Build APK v11.14 sẵn sàng.");
             String initialToken = etToken.getText().toString().trim();
             if (initialToken.length() >= 10) {
                 scheduleAutoFetchFromToken(initialToken, true);
@@ -271,8 +281,34 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void updateLabelBeforeView(View targetView, String shortLabel) {
+        try {
+            View cur = targetView;
+            while (cur != null && cur.getParent() instanceof ViewGroup) {
+                ViewGroup parent = (ViewGroup) cur.getParent();
+                int idx = parent.indexOfChild(cur);
+                if (idx > 0) {
+                    View prev = parent.getChildAt(idx - 1);
+                    if (prev instanceof TextView && !(prev instanceof EditText)) {
+                        ((TextView) prev).setText(shortLabel);
+                        return;
+                    }
+                }
+                cur = parent;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private String cleanItemText(String raw) {
+        if (raw == null) return "";
+        return raw.replace("
+", "").replace("
+", "").trim();
+    }
+
     private String getRepoInput() {
-        String raw = actvRepoList != null ? actvRepoList.getText().toString().trim() : "";
+        String raw = actvRepoList != null ? cleanItemText(actvRepoList.getText().toString()) : "";
         if (raw.contains("/")) {
             String[] parts = raw.split("/", 2);
             return parts[1].trim();
@@ -282,7 +318,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void setRepoInput(String repoName) {
         if (actvRepoList == null) return;
-        String rp = repoName == null ? "" : repoName.trim();
+        String rp = cleanItemText(repoName);
         if (rp.contains("/")) {
             String[] parts = rp.split("/", 2);
             rp = parts[1].trim();
@@ -298,12 +334,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private String getRemoteTargetInput() {
-        return actvRemoteTarget != null ? actvRemoteTarget.getText().toString().trim() : "";
+        return actvRemoteTarget != null ? cleanItemText(actvRemoteTarget.getText().toString()) : "";
     }
 
     private void setRemoteTargetInput(String target) {
         if (actvRemoteTarget == null) return;
-        String clean = target == null ? "" : target.trim();
+        String clean = cleanItemText(target);
         isUpdatingTargetList = true;
         try {
             if (!actvRemoteTarget.getText().toString().equals(clean)) {
@@ -315,8 +351,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applySelectedRepoEntry(String selectedEntry) {
-        if (selectedEntry == null || selectedEntry.trim().isEmpty()) return;
-        String clean = selectedEntry.trim();
+        String clean = cleanItemText(selectedEntry);
+        if (clean.isEmpty()) return;
         String ow = etOwner.getText().toString().trim();
         String rp = clean;
         if (clean.contains("/")) {
@@ -357,19 +393,30 @@ public class MainActivity extends AppCompatActivity {
     private class SafeDropdownAdapter extends ArrayAdapter<String> {
         private final List<String> allItems = new ArrayList<>();
         private final List<String> visibleItems;
+        private final boolean enableHorizontalScroll;
 
-        SafeDropdownAdapter(Context ctx, List<String> backingList) {
+        SafeDropdownAdapter(Context ctx, List<String> backingList, boolean enableHorizontalScroll) {
             super(ctx, android.R.layout.simple_dropdown_item_1line, backingList);
             this.visibleItems = backingList;
+            this.enableHorizontalScroll = enableHorizontalScroll;
         }
 
         void replaceItems(List<String> items) {
             synchronized (allItems) {
                 allItems.clear();
-                if (items != null) allItems.addAll(items);
+                if (items != null) {
+                    for (String it : items) {
+                        String cleaned = cleanItemText(it);
+                        if (!cleaned.isEmpty()) {
+                            allItems.add(cleaned);
+                        }
+                    }
+                }
             }
             visibleItems.clear();
-            if (items != null) visibleItems.addAll(items);
+            synchronized (allItems) {
+                visibleItems.addAll(allItems);
+            }
             notifyDataSetChanged();
         }
 
@@ -426,13 +473,62 @@ public class MainActivity extends AppCompatActivity {
 
         @Override
         public View getDropDownView(int position, View convertView, ViewGroup parent) {
-            View view = super.getDropDownView(position, convertView, parent);
-            if (view instanceof TextView) {
-                TextView tv = (TextView) view;
-                tv.setPadding(24, 20, 24, 20);
+            String itemText = "";
+            if (position >= 0 && position < visibleItems.size()) {
+                itemText = cleanItemText(visibleItems.get(position));
+            }
+            if (enableHorizontalScroll) {
+                HorizontalScrollView hsv;
+                TextView tv;
+                if (convertView instanceof HorizontalScrollView && ((HorizontalScrollView) convertView).getChildCount() > 0
+                        && ((HorizontalScrollView) convertView).getChildAt(0) instanceof TextView) {
+                    hsv = (HorizontalScrollView) convertView;
+                    tv = (TextView) hsv.getChildAt(0);
+                } else {
+                    hsv = new HorizontalScrollView(getContext());
+                    hsv.setHorizontalScrollBarEnabled(true);
+                    hsv.setFillViewport(true);
+                    hsv.setBackgroundColor(Color.parseColor("#0F172A"));
+                    hsv.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                    tv = new TextView(getContext());
+                    hsv.addView(tv, new ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                    ));
+                }
+                tv.setText(itemText);
+                tv.setPadding(20, 12, 28, 12);
+                tv.setMinHeight(0);
+                tv.setMinimumHeight(0);
                 tv.setTextColor(Color.parseColor("#F8FAFC"));
                 tv.setBackgroundColor(Color.parseColor("#0F172A"));
                 tv.setTextSize(12f);
+                tv.setSingleLine(true);
+                tv.setMaxLines(1);
+                tv.setEllipsize(null);
+                tv.setHorizontallyScrolling(true);
+                hsv.scrollTo(0, 0);
+                final int pos = position;
+                tv.setOnClickListener(v -> {
+                    if (parent instanceof AdapterView) {
+                        ((AdapterView<?>) parent).performItemClick(hsv, pos, getItemId(pos));
+                    }
+                });
+                return hsv;
+            }
+
+            View view = super.getDropDownView(position, convertView, parent);
+            if (view instanceof TextView) {
+                TextView tv = (TextView) view;
+                tv.setText(itemText);
+                tv.setPadding(20, 12, 20, 12);
+                tv.setMinHeight(0);
+                tv.setMinimumHeight(0);
+                tv.setTextColor(Color.parseColor("#F8FAFC"));
+                tv.setBackgroundColor(Color.parseColor("#0F172A"));
+                tv.setTextSize(12f);
+                tv.setSingleLine(true);
+                tv.setMaxLines(1);
             }
             return view;
         }
@@ -440,7 +536,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupRepoAutoComplete() {
         repoOptions.clear();
-        repoAdapter = new SafeDropdownAdapter(this, repoOptions);
+        repoAdapter = new SafeDropdownAdapter(this, repoOptions, false);
         actvRepoList.setAdapter(repoAdapter);
         actvRepoList.setDropDownBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
         actvRepoList.setOnItemClickListener((parent, view, position, id) -> {
@@ -460,7 +556,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void afterTextChanged(Editable s) {
                 if (isUpdatingRepoList) return;
-                String raw = s != null ? s.toString().trim() : "";
+                String raw = s != null ? cleanItemText(s.toString()) : "";
                 if (raw.contains("/")) {
                     String[] parts = raw.split("/", 2);
                     if (!parts[0].trim().isEmpty() && etOwner.getText().toString().trim().isEmpty()) {
@@ -483,12 +579,12 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if (repos != null) {
                     for (JSONObject r : repos) {
-                        String fullName = r.optString("full_name", "").trim();
-                        String repoName = r.optString("name", "").trim();
+                        String fullName = cleanItemText(r.optString("full_name", ""));
+                        String repoName = cleanItemText(r.optString("name", ""));
                         if (repoName.isEmpty() && fullName.contains("/")) {
                             repoName = fullName.split("/", 2)[1].trim();
                         }
-                        String defBr = r.optString("default_branch", "main").trim();
+                        String defBr = cleanItemText(r.optString("default_branch", "main"));
                         String branchVal = defBr.isEmpty() ? "main" : defBr;
                         if (!repoName.isEmpty()) {
                             unique.put(repoName, true);
@@ -514,7 +610,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void applySelectedTargetEntry(String selected) {
         if (selected == null) return;
-        String clean = selected.trim();
+        String clean = cleanItemText(selected);
         setRemoteTargetInput(clean);
         applyTargetToInputs(parseTarget(clean));
     }
@@ -522,9 +618,10 @@ public class MainActivity extends AppCompatActivity {
     private void setupRemoteTargetAutoComplete() {
         remoteTargetOptions.clear();
         remoteTargetOptions.add("/");
-        remoteTargetAdapter = new SafeDropdownAdapter(this, remoteTargetOptions);
+        remoteTargetAdapter = new SafeDropdownAdapter(this, remoteTargetOptions, true);
         actvRemoteTarget.setAdapter(remoteTargetAdapter);
         actvRemoteTarget.setDropDownBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
+        actvRemoteTarget.setDropDownWidth(ViewGroup.LayoutParams.MATCH_PARENT);
         actvRemoteTarget.setOnItemClickListener((parent, view, position, id) -> {
             if (isUpdatingTargetList) return;
             if (position >= 0 && position < remoteTargetOptions.size()) {
@@ -552,8 +649,9 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if (newPaths != null) {
                     for (String p : newPaths) {
-                        if (p != null && !p.trim().isEmpty()) {
-                            unique.put(p.trim(), true);
+                        String cleaned = cleanItemText(p);
+                        if (!cleaned.isEmpty()) {
+                            unique.put(cleaned, true);
                         }
                     }
                 }
@@ -562,7 +660,7 @@ public class MainActivity extends AppCompatActivity {
                     ((SafeDropdownAdapter) remoteTargetAdapter).replaceItems(fullList);
                 }
 
-                String desired = (selectPath != null && !selectPath.trim().isEmpty()) ? selectPath.trim() : currentBox;
+                String desired = (selectPath != null && !cleanItemText(selectPath).isEmpty()) ? cleanItemText(selectPath) : currentBox;
                 if (!desired.isEmpty() && actvRemoteTarget.getText().toString().trim().isEmpty()) {
                     actvRemoteTarget.setText(desired, false);
                 }
@@ -603,7 +701,7 @@ public class MainActivity extends AppCompatActivity {
                 for (int i = 0; i < entries.length(); i++) {
                     JSONObject item = entries.getJSONObject(i);
                     String type = item.optString("type", "");
-                    String path = item.optString("path", "");
+                    String path = cleanItemText(item.optString("path", ""));
                     if (path.isEmpty()) continue;
                     if ("tree".equals(type)) {
                         result.add("/" + path + "/");
@@ -739,16 +837,17 @@ public class MainActivity extends AppCompatActivity {
         etBranch.setText(br == null || br.trim().isEmpty() ? "main" : br.trim());
         String tg = prefs.getString("tag", "v1.0.0");
         etTag.setText(tg == null || tg.trim().isEmpty() ? "v1.0.0" : tg.trim());
-        String savedTarget = prefs.getString("remote_target", "");
+        String savedTarget = cleanItemText(prefs.getString("remote_target", ""));
         setRemoteTargetInput(savedTarget);
         etToken.setText(prefs.getString("token", ""));
 
         List<String> cached = new ArrayList<>();
         String rawHist = prefs.getString("remote_target_history", "");
         if (rawHist != null && !rawHist.trim().isEmpty()) {
-            for (String line : rawHist.split("\\n")) {
-                if (!line.trim().isEmpty()) {
-                    cached.add(line.trim());
+            for (String line : rawHist.split("\n")) {
+                String cleaned = cleanItemText(line);
+                if (!cleaned.isEmpty()) {
+                    cached.add(cleaned);
                 }
             }
         }
@@ -763,8 +862,9 @@ public class MainActivity extends AppCompatActivity {
         LinkedHashMap<String, Boolean> hist = new LinkedHashMap<>();
         if (!curTarget.isEmpty()) hist.put(curTarget, true);
         for (String opt : remoteTargetOptions) {
-            if (opt != null && !opt.trim().isEmpty() && !"/".equals(opt.trim())) {
-                hist.put(opt.trim(), true);
+            String cleaned = cleanItemText(opt);
+            if (!cleaned.isEmpty() && !"/".equals(cleaned)) {
+                hist.put(cleaned, true);
             }
         }
         StringBuilder sb = new StringBuilder();
@@ -830,41 +930,6 @@ public class MainActivity extends AppCompatActivity {
                 ch.setDescription("Duy trì tiến trình đồng bộ GitHub và tải APK khi chạy nền");
                 nm.createNotificationChannel(ch);
             }
-        }
-    }
-
-    private void ensureStoragePermissions() {
-        try {
-            if (isFinishing() || isDestroyed()) return;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (!Environment.isExternalStorageManager()) {
-                    Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                    intent.setData(Uri.parse("package:" + getPackageName()));
-                    if (intent.resolveActivity(getPackageManager()) != null) {
-                        manageStorageLauncher.launch(intent);
-                        return;
-                    }
-                    Intent fallbackIntent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                    if (fallbackIntent.resolveActivity(getPackageManager()) != null) {
-                        manageStorageLauncher.launch(fallbackIntent);
-                    }
-                }
-            } else {
-                List<String> needed = new ArrayList<>();
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
-                        != PackageManager.PERMISSION_GRANTED) {
-                    needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-                }
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        != PackageManager.PERMISSION_GRANTED) {
-                    needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-                }
-                if (!needed.isEmpty()) {
-                    ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_STORAGE_PERMS);
-                }
-            }
-        } catch (Throwable ignored) {
-            // Bỏ qua nếu hệ thống chặn mở trang cài đặt quyền để tránh crash app
         }
     }
 
@@ -948,13 +1013,13 @@ public class MainActivity extends AppCompatActivity {
 
     private String normalizeRemotePath(String raw) {
         if (raw == null) return "";
-        return raw.trim().replace("\\", "/").replaceAll("^/+|/+$", "");
+        return cleanItemText(raw).replace("\\", "/").replaceAll("^/+|/+$", "");
     }
 
     private TargetInfo parseTarget(String raw) {
         TargetInfo info = new TargetInfo();
         if (raw == null) return info;
-        String t = raw.trim();
+        String t = cleanItemText(raw);
         if (t.isEmpty()) return info;
 
         if (t.startsWith("http://") || t.startsWith("https://")) {
@@ -1031,7 +1096,7 @@ public class MainActivity extends AppCompatActivity {
         }
         String repo = getRepoInput();
         if (owner.isEmpty() || repo.isEmpty()) {
-            throw new Exception("Vui lòng kiểm tra Token (để lấy Owner) và nhập Tên Repository!");
+            throw new Exception("Vui lòng kiểm tra Token và nhập Tên repo!");
         }
         return new String[]{owner, repo};
     }
@@ -1418,7 +1483,7 @@ public class MainActivity extends AppCompatActivity {
             log("   Ghi đè file lẻ -> " + remoteFilePath);
         } else {
             if (parsedTarget != null && parsedTarget.isFile) {
-                throw new Exception("Nguồn đang chọn là THƯ MỤC nhưng đích/link lại trỏ tới một FILE đơn.");
+                throw new Exception("Nguồn đang chọn là THƯ MỤC nhưng Đích đến lại trỏ tới một FILE đơn.");
             }
 
             int uploaded = 0;
@@ -1537,7 +1602,7 @@ public class MainActivity extends AppCompatActivity {
     private void promptCreateRepo() {
         String repoName = getRepoInput();
         if (repoName.isEmpty()) {
-            logError("Vui lòng nhập Tên Repository mới!", null);
+            logError("Vui lòng nhập Tên repo mới!", null);
             return;
         }
         new AlertDialog.Builder(this)
@@ -1747,7 +1812,7 @@ public class MainActivity extends AppCompatActivity {
                         try {
                             String rawLog = new String(downloadBytes("https://api.github.com/repos/" + owner + "/" + repo + "/actions/jobs/" + jobId + "/logs", token), StandardCharsets.UTF_8);
                             if (!rawLog.trim().isEmpty()) {
-                                String[] lines = rawLog.split("\\r?\\n");
+                                String[] lines = rawLog.split("\r?\n");
                                 int matched = 0;
                                 for (String line : lines) {
                                     String low = line.toLowerCase(Locale.ROOT);
