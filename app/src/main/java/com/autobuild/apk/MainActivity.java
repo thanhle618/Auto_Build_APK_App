@@ -302,9 +302,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String cleanItemText(String raw) {
         if (raw == null) return "";
-        return raw.replace("
-", "").replace("
-", "").trim();
+        return raw.replace("\r", "").replace("\n", "").trim();
     }
 
     private String getRepoInput() {
@@ -1812,7 +1810,7 @@ public class MainActivity extends AppCompatActivity {
                         try {
                             String rawLog = new String(downloadBytes("https://api.github.com/repos/" + owner + "/" + repo + "/actions/jobs/" + jobId + "/logs", token), StandardCharsets.UTF_8);
                             if (!rawLog.trim().isEmpty()) {
-                                String[] lines = rawLog.split("\r?\n");
+                                String[] lines = rawLog.split("\\r?\\n");
                                 int matched = 0;
                                 for (String line : lines) {
                                     String low = line.toLowerCase(Locale.ROOT);
