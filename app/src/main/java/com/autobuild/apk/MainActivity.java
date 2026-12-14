@@ -33,6 +33,7 @@ import android.text.TextWatcher;
 import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
@@ -485,7 +486,8 @@ public class MainActivity extends AppCompatActivity {
                 } else {
                     hsv = new HorizontalScrollView(getContext());
                     hsv.setHorizontalScrollBarEnabled(true);
-                    hsv.setFillViewport(true);
+                    hsv.setScrollbarFadingEnabled(false);
+                    hsv.setFillViewport(false);
                     hsv.setBackgroundColor(Color.parseColor("#0F172A"));
                     hsv.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
                     tv = new TextView(getContext());
@@ -495,7 +497,7 @@ public class MainActivity extends AppCompatActivity {
                     ));
                 }
                 tv.setText(itemText);
-                tv.setPadding(20, 12, 28, 12);
+                tv.setPadding(20, 14, 48, 14);
                 tv.setMinHeight(0);
                 tv.setMinimumHeight(0);
                 tv.setTextColor(Color.parseColor("#F8FAFC"));
@@ -505,7 +507,28 @@ public class MainActivity extends AppCompatActivity {
                 tv.setMaxLines(1);
                 tv.setEllipsize(null);
                 tv.setHorizontallyScrolling(true);
+                tv.measure(
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                );
+                int measuredW = Math.max(tv.getMeasuredWidth(), 2000);
+                tv.setLayoutParams(new HorizontalScrollView.LayoutParams(
+                        measuredW,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                ));
+                hsv.setLayoutParams(new AbsListView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                ));
                 hsv.scrollTo(0, 0);
+                hsv.setOnTouchListener((v, ev) -> {
+                    if (ev.getAction() == MotionEvent.ACTION_DOWN || ev.getAction() == MotionEvent.ACTION_MOVE) {
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                    } else if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) {
+                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    return false;
+                });
                 final int pos = position;
                 tv.setOnClickListener(v -> {
                     if (parent instanceof AdapterView) {
