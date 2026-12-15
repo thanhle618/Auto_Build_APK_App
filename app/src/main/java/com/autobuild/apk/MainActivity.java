@@ -521,20 +521,71 @@ public class MainActivity extends AppCompatActivity {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                 ));
                 hsv.scrollTo(0, 0);
-                hsv.setOnTouchListener((v, ev) -> {
-                    if (ev.getAction() == MotionEvent.ACTION_DOWN || ev.getAction() == MotionEvent.ACTION_MOVE) {
-                        v.getParent().requestDisallowInterceptTouchEvent(true);
-                    } else if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) {
-                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                final int pos = position;
+                final float[] dragState = new float[3]; // [0]=lastX, [1]=startX, [2]=movedFlag
+                View.OnTouchListener horizontalDragListener = (v, ev) -> {
+                    int action = ev.getActionMasked();
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        dragState[0] = ev.getRawX();
+                        dragState[1] = ev.getRawX();
+                        dragState[2] = 0f;
+                        hsv.requestDisallowInterceptTouchEvent(true);
+                        if (hsv.getParent() != null) {
+                            hsv.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        if (parent != null) {
+                            parent.requestDisallowInterceptTouchEvent(true);
+                        }
+                        return false;
+                    } else if (action == MotionEvent.ACTION_MOVE) {
+                        float rawX = ev.getRawX();
+                        float dx = dragState[0] - rawX;
+                        if (Math.abs(rawX - dragState[1]) > 8f) {
+                            dragState[2] = 1f;
+                        }
+                        if (dragState[2] > 0.5f) {
+                            int targetX = Math.max(0, hsv.getScrollX() + Math.round(dx));
+                            hsv.scrollTo(targetX, 0);
+                            hsv.requestDisallowInterceptTouchEvent(true);
+                            if (hsv.getParent() != null) {
+                                hsv.getParent().requestDisallowInterceptTouchEvent(true);
+                            }
+                            if (parent != null) {
+                                parent.requestDisallowInterceptTouchEvent(true);
+                            }
+                        }
+                        dragState[0] = rawX;
+                        return dragState[2] > 0.5f;
+                    } else if (action == MotionEvent.ACTION_UP) {
+                        boolean wasDragging = dragState[2] > 0.5f;
+                        dragState[2] = 0f;
+                        if (hsv.getParent() != null) {
+                            hsv.getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        if (parent != null) {
+                            parent.requestDisallowInterceptTouchEvent(false);
+                        }
+                        if (wasDragging) {
+                            return true;
+                        }
+                        if (parent instanceof AdapterView) {
+                            ((AdapterView<?>) parent).performItemClick(hsv, pos, getItemId(pos));
+                        }
+                        return true;
+                    } else if (action == MotionEvent.ACTION_CANCEL) {
+                        dragState[2] = 0f;
+                        if (hsv.getParent() != null) {
+                            hsv.getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        if (parent != null) {
+                            parent.requestDisallowInterceptTouchEvent(false);
+                        }
+                        return false;
                     }
                     return false;
-                });
-                final int pos = position;
-                tv.setOnClickListener(v -> {
-                    if (parent instanceof AdapterView) {
-                        ((AdapterView<?>) parent).performItemClick(hsv, pos, getItemId(pos));
-                    }
-                });
+                };
+                hsv.setOnTouchListener(horizontalDragListener);
+                tv.setOnTouchListener(horizontalDragListener);
                 return hsv;
             }
 
