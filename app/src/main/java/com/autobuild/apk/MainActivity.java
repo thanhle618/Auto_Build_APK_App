@@ -125,6 +125,7 @@ public class MainActivity extends AppCompatActivity {
     private final List<String> repoOptions = new ArrayList<>();
     private final LinkedHashMap<String, String> repoDefaultBranches = new LinkedHashMap<>();
     private ArrayAdapter<String> repoAdapter;
+    private PopupWindow repoListPopup;
     private boolean isUpdatingRepoList = false;
     private boolean isAutoFetching = false;
     private String lastAutoFetchedToken = "";
@@ -229,7 +230,7 @@ public class MainActivity extends AppCompatActivity {
             findViewById(R.id.btnShowRepoDropdown).setOnClickListener(v -> {
                 try {
                     actvRepoList.requestFocus();
-                    actvRepoList.showDropDown();
+                    showCustomRepoListPopup();
                 } catch (Throwable ignored) { }
             });
             setupRemoteTargetAutoComplete();
@@ -613,15 +614,8 @@ public class MainActivity extends AppCompatActivity {
     private void setupRepoAutoComplete() {
         repoOptions.clear();
         repoAdapter = new SafeDropdownAdapter(this, repoOptions, false);
-        actvRepoList.setAdapter(repoAdapter);
-        actvRepoList.setDropDownBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
-        actvRepoList.setOnItemClickListener((parent, view, position, id) -> {
-            if (isUpdatingRepoList) return;
-            if (position >= 0 && position < repoOptions.size()) {
-                String selectedRepo = repoOptions.get(position);
-                applySelectedRepoEntry(selectedRepo);
-            }
-        });
+        actvRepoList.setAdapter(null);
+        actvRepoList.setDropDownHeight(0);
         actvRepoList.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -642,6 +636,108 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+    }
+
+    private void showCustomRepoListPopup() {
+        if (repoListPopup != null && repoListPopup.isShowing()) {
+            repoListPopup.dismiss();
+            return;
+        }
+        List<String> items = new ArrayList<>();
+        for (String opt : repoOptions) {
+            String c = cleanItemText(opt);
+            if (!c.isEmpty() && !items.contains(c)) {
+                items.add(c);
+            }
+        }
+        if (items.isEmpty()) {
+            String cur = getRepoInput();
+            if (!cur.isEmpty()) items.add(cur);
+        }
+        if (items.isEmpty()) {
+            return;
+        }
+
+        View anchor = (actvRepoList.getParent() instanceof View)
+                ? (View) actvRepoList.getParent()
+                : actvRepoList;
+        int anchorWidth = anchor.getWidth();
+        if (anchorWidth <= 0) {
+            anchorWidth = getResources().getDisplayMetrics().widthPixels - 48;
+        }
+
+        ScrollView verticalScroll = new ScrollView(this);
+        verticalScroll.setFillViewport(true);
+        verticalScroll.setVerticalScrollBarEnabled(true);
+
+        HorizontalScrollView horizontalScroll = new HorizontalScrollView(this);
+        horizontalScroll.setHorizontalScrollBarEnabled(true);
+        horizontalScroll.setScrollbarFadingEnabled(false);
+        horizontalScroll.setFillViewport(true);
+
+        LinearLayout listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        listContainer.setBackgroundColor(Color.parseColor("#0F172A"));
+
+        float density = getResources().getDisplayMetrics().density;
+        int padH = Math.round(12 * density);
+        int padV = Math.round(10 * density);
+        int maxTextWidth = anchorWidth;
+
+        List<TextView> rowViews = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            final String itemText = items.get(i);
+            TextView tv = new TextView(this);
+            tv.setText(itemText);
+            tv.setTextColor(Color.parseColor("#F8FAFC"));
+            tv.setTextSize(12.5f);
+            tv.setSingleLine(true);
+            tv.setMaxLines(1);
+            tv.setEllipsize(null);
+            tv.setPadding(padH, padV, padH + Math.round(24 * density), padV);
+            tv.setBackgroundColor(i % 2 == 0 ? Color.parseColor("#0F172A") : Color.parseColor("#162033"));
+            tv.measure(
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            );
+            if (tv.getMeasuredWidth() > maxTextWidth) {
+                maxTextWidth = tv.getMeasuredWidth();
+            }
+            tv.setOnClickListener(v -> {
+                if (repoListPopup != null && repoListPopup.isShowing()) {
+                    repoListPopup.dismiss();
+                }
+                applySelectedRepoEntry(itemText);
+            });
+            rowViews.add(tv);
+        }
+
+        for (TextView tv : rowViews) {
+            listContainer.addView(tv, new LinearLayout.LayoutParams(
+                    maxTextWidth,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+        }
+
+        horizontalScroll.addView(listContainer, new ViewGroup.LayoutParams(
+                maxTextWidth,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        verticalScroll.addView(horizontalScroll, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        int maxPopupHeight = Math.round(260 * density);
+        int rowHeight = Math.round(38 * density);
+        int popupHeight = Math.min(maxPopupHeight, Math.max(rowHeight, items.size() * rowHeight + Math.round(12 * density)));
+
+        PopupWindow popup = new PopupWindow(verticalScroll, anchorWidth, popupHeight, true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(12 * density);
+        repoListPopup = popup;
+        popup.showAsDropDown(anchor, 0, Math.round(4 * density));
     }
 
     private void updateRepoListOptions(List<JSONObject> repos) {
