@@ -42,6 +42,9 @@ import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ProgressBar;
 import android.view.MotionEvent;
+import android.widget.LinearLayout;
+import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import androidx.core.widget.NestedScrollView;
@@ -117,6 +120,7 @@ public class MainActivity extends AppCompatActivity {
 
     private final List<String> remoteTargetOptions = new ArrayList<>();
     private ArrayAdapter<String> remoteTargetAdapter;
+    private PopupWindow remoteTargetPopup;
     private boolean isUpdatingTargetList = false;
     private final List<String> repoOptions = new ArrayList<>();
     private final LinkedHashMap<String, String> repoDefaultBranches = new LinkedHashMap<>();
@@ -232,7 +236,7 @@ public class MainActivity extends AppCompatActivity {
             findViewById(R.id.btnShowTargetDropdown).setOnClickListener(v -> {
                 try {
                     actvRemoteTarget.requestFocus();
-                    actvRemoteTarget.showDropDown();
+                    showCustomRemoteTargetPopup();
                 } catch (Throwable ignored) { }
             });
 
@@ -690,23 +694,107 @@ public class MainActivity extends AppCompatActivity {
     private void setupRemoteTargetAutoComplete() {
         remoteTargetOptions.clear();
         remoteTargetOptions.add("/");
-        remoteTargetAdapter = new SafeDropdownAdapter(this, remoteTargetOptions, true);
-        actvRemoteTarget.setAdapter(remoteTargetAdapter);
-        actvRemoteTarget.setDropDownBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
-        actvRemoteTarget.setDropDownWidth(ViewGroup.LayoutParams.MATCH_PARENT);
-        actvRemoteTarget.setOnItemClickListener((parent, view, position, id) -> {
-            if (isUpdatingTargetList) return;
-            if (position >= 0 && position < remoteTargetOptions.size()) {
-                String selected = remoteTargetOptions.get(position);
-                isUpdatingTargetList = true;
-                try {
-                    actvRemoteTarget.setText(selected, false);
-                } finally {
-                    isUpdatingTargetList = false;
-                }
-                applySelectedTargetEntry(selected);
+        remoteTargetAdapter = new SafeDropdownAdapter(this, remoteTargetOptions, false);
+        actvRemoteTarget.setAdapter(null);
+        actvRemoteTarget.setDropDownHeight(0);
+    }
+
+    private void showCustomRemoteTargetPopup() {
+        if (remoteTargetPopup != null && remoteTargetPopup.isShowing()) {
+            remoteTargetPopup.dismiss();
+            return;
+        }
+        List<String> items = new ArrayList<>();
+        for (String opt : remoteTargetOptions) {
+            String c = cleanItemText(opt);
+            if (!c.isEmpty() && !items.contains(c)) {
+                items.add(c);
             }
-        });
+        }
+        if (items.isEmpty()) {
+            items.add("/");
+        }
+
+        View anchor = (actvRemoteTarget.getParent() instanceof View)
+                ? (View) actvRemoteTarget.getParent()
+                : actvRemoteTarget;
+        int anchorWidth = anchor.getWidth();
+        if (anchorWidth <= 0) {
+            anchorWidth = getResources().getDisplayMetrics().widthPixels - 48;
+        }
+
+        ScrollView verticalScroll = new ScrollView(this);
+        verticalScroll.setFillViewport(true);
+        verticalScroll.setVerticalScrollBarEnabled(true);
+
+        HorizontalScrollView horizontalScroll = new HorizontalScrollView(this);
+        horizontalScroll.setHorizontalScrollBarEnabled(true);
+        horizontalScroll.setScrollbarFadingEnabled(false);
+        horizontalScroll.setFillViewport(true);
+
+        LinearLayout listContainer = new LinearLayout(this);
+        listContainer.setOrientation(LinearLayout.VERTICAL);
+        listContainer.setBackgroundColor(Color.parseColor("#0F172A"));
+
+        float density = getResources().getDisplayMetrics().density;
+        int padH = Math.round(12 * density);
+        int padV = Math.round(10 * density);
+        int maxTextWidth = anchorWidth;
+
+        List<TextView> rowViews = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            final String itemText = items.get(i);
+            TextView tv = new TextView(this);
+            tv.setText(itemText);
+            tv.setTextColor(Color.parseColor("#F8FAFC"));
+            tv.setTextSize(12.5f);
+            tv.setSingleLine(true);
+            tv.setMaxLines(1);
+            tv.setEllipsize(null);
+            tv.setPadding(padH, padV, padH + Math.round(24 * density), padV);
+            tv.setBackgroundColor(i % 2 == 0 ? Color.parseColor("#0F172A") : Color.parseColor("#162033"));
+            tv.measure(
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            );
+            if (tv.getMeasuredWidth() > maxTextWidth) {
+                maxTextWidth = tv.getMeasuredWidth();
+            }
+            tv.setOnClickListener(v -> {
+                if (remoteTargetPopup != null && remoteTargetPopup.isShowing()) {
+                    remoteTargetPopup.dismiss();
+                }
+                applySelectedTargetEntry(itemText);
+            });
+            rowViews.add(tv);
+        }
+
+        for (TextView tv : rowViews) {
+            listContainer.addView(tv, new LinearLayout.LayoutParams(
+                    maxTextWidth,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+        }
+
+        horizontalScroll.addView(listContainer, new ViewGroup.LayoutParams(
+                maxTextWidth,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        verticalScroll.addView(horizontalScroll, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        int maxPopupHeight = Math.round(260 * density);
+        int rowHeight = Math.round(38 * density);
+        int popupHeight = Math.min(maxPopupHeight, Math.max(rowHeight, items.size() * rowHeight + Math.round(12 * density)));
+
+        PopupWindow popup = new PopupWindow(verticalScroll, anchorWidth, popupHeight, true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.parseColor("#0F172A")));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(12 * density);
+        remoteTargetPopup = popup;
+        popup.showAsDropDown(anchor, 0, Math.round(4 * density));
     }
 
     private void updateRemoteTargetOptions(List<String> newPaths, String selectPath) {
